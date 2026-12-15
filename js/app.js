@@ -305,15 +305,38 @@
 
   if (typeof window.hasInitiatedForexFetch === 'undefined') {
     window.hasInitiatedForexFetch = true;
-    fetch('https://open.er-api.com/v6/latest/USD')
+    fetch('https://open.er-api.com/v6/latest/IDR')
       .then(res => res.json())
       .then(data => {
-        if (data && data.rates && data.rates.IDR) {
-          window.usdExchangeRate = data.rates.IDR;
-          CURRENCY_CONFIG.USD.rate = 1 / data.rates.IDR;
+        if (data && data.rates) {
+          ['USD', 'SGD', 'EUR', 'JPY', 'MYR', 'AUD'].forEach(code => {
+            if (data.rates[code] && data.rates[code] > 0 && CURRENCY_CONFIG[code]) {
+              CURRENCY_CONFIG[code].rate = data.rates[code];
+            }
+          });
+          if (data.rates.USD && data.rates.USD > 0) {
+            window.usdExchangeRate = 1 / data.rates.USD;
+          }
         }
       })
       .catch(() => console.warn('Forex API fallback active.'));
+  }
+
+  function getFxRateToIDR(currencyCode) {
+    const curr = (currencyCode || 'IDR').toString().trim().toUpperCase();
+    if (curr === 'IDR') return 1;
+    const valasEntry = (appData.M_Portofolio || []).find(a =>
+      getProp(a, 'Jenis_Aset', 'Jenis Aset', 'Jenis') === 'Valuta Asing' &&
+      (getProp(a, 'Simbol', 'Nama Aset') || '').toString().trim().toUpperCase() === curr
+    );
+    if (valasEntry) {
+      const liveVal = extractNumber(getProp(valasEntry, 'Harga_Realtime', 'Harga Saat Ini', 'Harga_Beli'));
+      if (liveVal > 0) return liveVal;
+    }
+    if (CURRENCY_CONFIG[curr] && CURRENCY_CONFIG[curr].rate > 0) {
+      return 1 / CURRENCY_CONFIG[curr].rate;
+    }
+    return curr === 'USD' ? (window.usdExchangeRate || 16250) : 1;
   }
 
   /* --------------------------------------------------------------------------
@@ -664,9 +687,11 @@
     localStorage.removeItem(SESSION_EMAIL_KEY);
     localStorage.removeItem(SESSION_NAME_KEY);
     localStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.removeItem(CACHE_KEY);
     sessionEmail = null;
     sessionName = null;
     sessionToken = null;
+    appData = { M_Akun: [], T_Transaksi: [], T_Transaksi_Detail: [], M_Goals: [], M_Debt: [], M_Recurring: [], M_Portofolio: [] };
     const appWrap = document.getElementById('app-wrapper');
     if (appWrap) appWrap.classList.add('hidden-page');
     const loginPage = document.getElementById('login-page');
@@ -691,10 +716,10 @@
         body: JSON.stringify({ action: 'login', email: email, password: password })
       });
       const result = await response.json();
-      if (result.status === 'success') {
+      if (result.status === 'success' && result.token) {
         sessionEmail = result.email || email;
         sessionName = result.name || email.split('@')[0];
-        sessionToken = result.token || ('tok-' + Date.now());
+        sessionToken = result.token;
 
         localStorage.setItem(SESSION_EMAIL_KEY, sessionEmail);
         localStorage.setItem(SESSION_NAME_KEY, sessionName);
@@ -1095,20 +1120,10 @@
       const opacity = isHidden ? 0 : Math.max(0.55, 1 - rel * 0.22);
       const brightness = isFront ? 'brightness(1)' : `brightness(${1 - rel * 0.14})`;
 
-      const safeId = acc.idAkun.replace(/'/g, "\\'");
-      const safeName = acc.namaAkun.replace(/'/g, "\\'");
-      const safeHolder = acc.atasNama.replace(/'/g, "\\'");
-      const safeNoRek = acc.noRek.replace(/'/g, "\\'");
-      const safeTipe = acc.tipeAkun.replace(/'/g, "\\'");
-
-      const clickHandler = isFront
-        ? `openAccountDetailModal('${safeId}', '${safeName}', '${safeHolder}', '${safeNoRek}', ${acc.nominal}, '${safeTipe}')`
-        : `selectAccountCard(${idx})`;
-
       return `
         <div
           data-deck-index="${idx}"
-          onclick="${clickHandler}"
+          data-acc-action="${isFront ? 'detail' : 'select'}"
           style="
             position: absolute;
             left: 0;
@@ -1137,7 +1152,7 @@
             </div>
 
             <div class="flex items-center gap-1.5">
-              <button type="button" onclick="event.stopPropagation(); openAccountModal('${safeId}', '${safeName}')" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition" title="Edit Akun">
+              <button type="button" data-acc-action="edit" data-deck-index="${idx}" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition" title="Edit Akun">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
               </button>
             </div>
@@ -1162,6 +1177,31 @@
         const active = idx === activeDeckIndex;
         return `<button type="button" onclick="selectAccountCard(${idx})" aria-label="Card ${idx + 1}" class="h-1.5 rounded-full transition-all duration-300 ${active ? 'w-5 bg-emerald-400' : 'w-1.5 bg-white/25 hover:bg-white/45'}"></button>`;
       }).join('');
+    }
+
+    stage._deckAccounts = regularAccounts;
+    if (stage.dataset.clickBound !== 'true') {
+      stage.dataset.clickBound = 'true';
+      stage.addEventListener('click', function (e) {
+        const editBtn = e.target.closest('[data-acc-action="edit"]');
+        if (editBtn) {
+          e.stopPropagation();
+          const idx = Number(editBtn.getAttribute('data-deck-index'));
+          const acc = (stage._deckAccounts || [])[idx];
+          if (acc) openAccountModal(acc.idAkun, acc.namaAkun);
+          return;
+        }
+        const card = e.target.closest('[data-acc-action]');
+        if (!card) return;
+        const idx = Number(card.getAttribute('data-deck-index'));
+        const action = card.getAttribute('data-acc-action');
+        if (action === 'select') {
+          selectAccountCard(idx);
+        } else if (action === 'detail') {
+          const acc = (stage._deckAccounts || [])[idx];
+          if (acc) openAccountDetailModal(acc.idAkun, acc.namaAkun, acc.atasNama, acc.noRek, acc.nominal, acc.tipeAkun);
+        }
+      });
     }
 
     bindAccountDeckSwipe(stage);
@@ -2517,6 +2557,7 @@
     let dIn = 0, dOut = 0;
     const debtListContainer = document.getElementById('debt-list');
     let debtHtml = '';
+    const debtItems = [];
     (appData.M_Debt || []).forEach(d => {
       const idDebt = getProp(d, 'ID_Debt', 'ID Debt', 'ID') || '';
       const sisa = extractNumber(getProp(d, 'Sisa', 'Sisa Saldo', 'Jumlah'));
@@ -2529,8 +2570,8 @@
         const isUtang = tipe === 'UTANG';
         const typeLabel = isUtang ? t('txt-mydebt') : t('txt-receivable');
         const colorClass = isUtang ? 'text-red-400' : 'text-emerald-400';
-        const safeNama = nama.replace(/'/g, "\\'");
-        const safeId = idDebt.replace(/'/g, "\\'");
+        const idx = debtItems.length;
+        debtItems.push({ nama, tipe, sisa, idDebt });
 
         debtHtml += `
           <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex justify-between items-center gap-3">
@@ -2542,7 +2583,7 @@
             </div>
             <div class="flex items-center gap-2.5 shrink-0">
               <p class="text-xs font-extrabold ${colorClass} privacy-mask" data-value="${sisa}">${isPrivate ? '••••••••' : toRp(sisa)}</p>
-              <button type="button" onclick="preparePayDebt('${safeNama}', '${tipe}', ${sisa}, '${safeId}')" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10 hover:bg-emerald-500 hover:text-[#070908] text-white transition">${t('btn-pay-now')}</button>
+              <button type="button" data-debt-idx="${idx}" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10 hover:bg-emerald-500 hover:text-[#070908] text-white transition">${t('btn-pay-now')}</button>
             </div>
           </div>`;
       }
@@ -2559,6 +2600,16 @@
       debtOutEl.innerText = isPrivate ? '••••••••' : toRp(dOut);
     }
     if (debtListContainer) {
+      debtListContainer._debtItems = debtItems;
+      if (debtListContainer.dataset.clickBound !== 'true') {
+        debtListContainer.dataset.clickBound = 'true';
+        debtListContainer.addEventListener('click', function (e) {
+          const btn = e.target.closest('[data-debt-idx]');
+          if (!btn) return;
+          const item = (debtListContainer._debtItems || [])[Number(btn.getAttribute('data-debt-idx'))];
+          if (item) preparePayDebt(item.nama, item.tipe, item.sisa, item.idDebt);
+        });
+      }
       debtListContainer.innerHTML = debtHtml === '' ? `<p class="text-center text-xs text-stone-400 py-3 bg-white/5 rounded-2xl border border-white/5">${t('no-data-period')}</p>` : debtHtml;
     }
   }
@@ -2573,6 +2624,7 @@
         container.innerHTML = `<div class="p-5 rounded-2xl bg-white/5 border border-white/10 text-center"><p class="text-xs text-stone-400 italic">${t('no-goal')}</p></div>`;
         return;
       }
+      const goalItems = [];
       let html = '';
       goals.forEach(g => {
         const idGoal = getProp(g, 'ID_Goal', 'ID Goal', 'ID') || '';
@@ -2580,8 +2632,8 @@
         const terkumpul = extractNumber(getProp(g, 'Terkumpul'));
         const target = Math.max(1, extractNumber(getProp(g, 'Target_Nominal', 'Target Nominal', 'Target')));
         const percent = Math.min(100, Math.round((terkumpul / target) * 100));
-        const safeNama = nama.replace(/'/g, "\\'");
-        const safeId = idGoal.replace(/'/g, "\\'");
+        const idx = goalItems.length;
+        goalItems.push({ nama, idGoal });
 
         html += `
           <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
@@ -2595,8 +2647,8 @@
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 <span class="text-xs font-black text-emerald-400 mr-1">${percent}%</span>
-                <button type="button" onclick="prepareGoalAction('add', '${safeNama}', '${safeId}')" class="w-7 h-7 flex items-center justify-center bg-emerald-500/20 text-emerald-300 rounded-lg font-bold text-sm hover:bg-emerald-500/35 transition">+</button>
-                <button type="button" onclick="prepareGoalAction('withdraw', '${safeNama}', '${safeId}')" class="w-7 h-7 flex items-center justify-center bg-red-500/20 text-red-300 rounded-lg font-bold text-sm hover:bg-red-500/35 transition">-</button>
+                <button type="button" data-goal-action="add" data-goal-idx="${idx}" class="w-7 h-7 flex items-center justify-center bg-emerald-500/20 text-emerald-300 rounded-lg font-bold text-sm hover:bg-emerald-500/35 transition">+</button>
+                <button type="button" data-goal-action="withdraw" data-goal-idx="${idx}" class="w-7 h-7 flex items-center justify-center bg-red-500/20 text-red-300 rounded-lg font-bold text-sm hover:bg-red-500/35 transition">-</button>
               </div>
             </div>
             <div class="w-full bg-white/10 rounded-full h-2 overflow-hidden">
@@ -2604,6 +2656,16 @@
             </div>
           </div>`;
       });
+      container._goalItems = goalItems;
+      if (container.dataset.clickBound !== 'true') {
+        container.dataset.clickBound = 'true';
+        container.addEventListener('click', function (e) {
+          const btn = e.target.closest('[data-goal-action]');
+          if (!btn) return;
+          const item = (container._goalItems || [])[Number(btn.getAttribute('data-goal-idx'))];
+          if (item) prepareGoalAction(btn.getAttribute('data-goal-action'), item.nama, item.idGoal);
+        });
+      }
       container.innerHTML = html;
     });
   }
@@ -2617,6 +2679,7 @@
       return;
     }
 
+    const recItems = [];
     let html = '';
     recs.forEach(r => {
       const idRec = getProp(r, 'ID_Recurring', 'ID', 'Id') || '';
@@ -2625,23 +2688,22 @@
       const frekuensi = getProp(r, 'Frekuensi') || 'Bulanan';
       const akun = getProp(r, 'Akun_Sumber', 'Akun') || '';
       const tglTagihan = getProp(r, 'Tgl_Tagihan') || 1;
-      const safeNama = nama.replace(/'/g, "\\'");
-      const safeAkun = akun.replace(/'/g, "\\'");
-      const safeId = idRec.replace(/'/g, "\\'");
+      const idx = recItems.length;
+      recItems.push({ idRec, nama, nominal, frekuensi, tglTagihan, akun });
 
       const isPaid = isRecurringPaidThisCycle(r);
       const btnHtml = isPaid
-        ? `<button type="button" onclick="event.stopPropagation();" disabled class="px-2.5 py-1 bg-white/10 text-stone-400 rounded-full text-[10px] font-bold cursor-not-allowed flex items-center gap-1">${t('txt-paid')}</button>`
-        : `<button type="button" onclick="event.stopPropagation(); payRecurring('${safeNama}', ${nominal}, '${safeAkun}', '${safeId}')" class="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/25 rounded-full text-[10px] font-bold transition">${t('btn-pay-now')}</button>`;
+        ? `<button type="button" disabled class="px-2.5 py-1 bg-white/10 text-stone-400 rounded-full text-[10px] font-bold cursor-not-allowed flex items-center gap-1">${t('txt-paid')}</button>`
+        : `<button type="button" data-rec-action="pay" data-rec-idx="${idx}" class="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/25 rounded-full text-[10px] font-bold transition">${t('btn-pay-now')}</button>`;
 
       html += `
-        <div onclick="openRecurringDetailModal('${safeId}', '${safeNama}', ${nominal}, '${frekuensi}', ${tglTagihan}, '${safeAkun}')" class="cursor-pointer p-3.5 rounded-2xl bg-white/5 hover:bg-white/8 border border-white/10 flex items-center justify-between gap-3 transition">
+        <div data-rec-action="detail" data-rec-idx="${idx}" class="cursor-pointer p-3.5 rounded-2xl bg-white/5 hover:bg-white/8 border border-white/10 flex items-center justify-between gap-3 transition">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
               <p class="text-xs font-extrabold text-white truncate">${escapeHtml(nama)}</p>
             </div>
-            <p class="text-[10px] text-stone-400 mt-1">Tgl ${tglTagihan} • ${escapeHtml(akun)}</p>
+            <p class="text-[10px] text-stone-400 mt-1">Tgl ${escapeHtml(tglTagihan)} • ${escapeHtml(akun)}</p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <span class="text-xs font-extrabold text-emerald-300 privacy-mask" data-value="${nominal}">${isPrivate ? '••••••••' : toRp(nominal)}</span>
@@ -2649,6 +2711,23 @@
           </div>
         </div>`;
     });
+    container._recItems = recItems;
+    if (container.dataset.clickBound !== 'true') {
+      container.dataset.clickBound = 'true';
+      container.addEventListener('click', function (e) {
+        const payBtn = e.target.closest('[data-rec-action="pay"]');
+        if (payBtn) {
+          e.stopPropagation();
+          const item = (container._recItems || [])[Number(payBtn.getAttribute('data-rec-idx'))];
+          if (item) payRecurring(item.nama, item.nominal, item.akun, item.idRec);
+          return;
+        }
+        const card = e.target.closest('[data-rec-action="detail"]');
+        if (!card) return;
+        const item = (container._recItems || [])[Number(card.getAttribute('data-rec-idx'))];
+        if (item) openRecurringDetailModal(item.idRec, item.nama, item.nominal, item.frekuensi, item.tglTagihan, item.akun);
+      });
+    }
     container.innerHTML = html;
   }
 
@@ -2662,6 +2741,7 @@
     const wallets = accounts.filter(a => getProp(a, 'Tipe_Akun', 'Tipe Akun') === 'Wallet Investasi' || (getProp(a, 'Nama_Akun', 'Nama Akun') || '').toUpperCase().includes('RDN'));
 
     let walletHtml = '', rdnBalance = 0;
+    const walletItems = [];
     wallets.forEach(w => {
       let nama = getProp(w, 'Nama_Akun', 'Nama Akun') || 'Wallet';
       let tipe = getProp(w, 'Tipe_Akun', 'Tipe Akun') || 'Wallet';
@@ -2669,10 +2749,11 @@
       let valAwal = getProp(w, 'Saldo_Awal', 'Saldo Awal');
       let bal = extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
       rdnBalance += bal;
-      const safeNama = nama.replace(/'/g, "\\'");
+      const wIdx = walletItems.length;
+      walletItems.push({ kind: 'wallet', nama, bal });
 
       walletHtml += `
-        <div onclick="openWalletDetailModal('${safeNama}', ${bal})" class="cursor-pointer flex items-center justify-between p-3.5 bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800/80 rounded-2xl hover:border-[#0F5132]/40 transition">
+        <div data-wallet-idx="${wIdx}" class="cursor-pointer flex items-center justify-between p-3.5 bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800/80 rounded-2xl hover:border-[#0F5132]/40 transition">
           <div class="flex items-center gap-3">
             ${renderAccountBadgeHtml(nama, 'w-10 h-10')}
             <div>
@@ -2693,10 +2774,14 @@
       const jenisAset = getProp(a, 'Jenis_Aset', 'Jenis Aset', 'Jenis') || '';
       const mataUang = (getProp(a, 'Mata_Uang', 'Mata Uang') || 'IDR').toString().trim().toUpperCase();
       const jumlah = parseFloat((getProp(a, 'Jumlah', 'Unit') || '0').toString().replace(',', '.')) || 0;
-      const hargaBeli = extractNumber(getProp(a, 'Harga_Beli', 'Harga Beli'));
+      const hargaBeliRaw = extractNumber(getProp(a, 'Harga_Beli', 'Harga Beli'));
       const hargaLiveRaw = getProp(a, 'Harga_Realtime', 'Harga Saat Ini');
-      let hargaSekarang = (hargaLiveRaw !== undefined && hargaLiveRaw !== null && hargaLiveRaw !== '') ? extractNumber(hargaLiveRaw) : hargaBeli;
-      if (isNaN(hargaSekarang) || hargaSekarang <= 0) hargaSekarang = hargaBeli;
+      let hargaSekarangRaw = (hargaLiveRaw !== undefined && hargaLiveRaw !== null && hargaLiveRaw !== '') ? extractNumber(hargaLiveRaw) : hargaBeliRaw;
+      if (isNaN(hargaSekarangRaw) || hargaSekarangRaw <= 0) hargaSekarangRaw = hargaBeliRaw;
+
+      const fxToIDR = (mataUang !== 'IDR' && jenisAset !== 'Valuta Asing') ? getFxRateToIDR(mataUang) : 1;
+      const hargaBeli = hargaBeliRaw * fxToIDR;
+      const hargaSekarang = hargaSekarangRaw * fxToIDR;
 
       const totalValBeli = jumlah * hargaBeli;
       if (!aggregatedAssets[simbol]) {
@@ -2715,6 +2800,7 @@
       if (hargaSekarang > 0) aggregatedAssets[simbol].hargaSekarang = hargaSekarang;
     });
 
+    const assetItems = [];
     Object.values(aggregatedAssets).forEach(a => {
       const avgHargaBeli = a.totalJumlah > 0 ? (a.totalInvestasi / a.totalJumlah) : 0;
       const totalValSekarang = a.totalJumlah * a.hargaSekarang;
@@ -2723,13 +2809,25 @@
       const pnlColor = nominalReturn >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400';
       const pnlSign = nominalReturn > 0 ? '+' : '';
 
-      const safeId = a.idAset.replace(/'/g, "\\'");
-      const safeSimbol = a.simbol.replace(/'/g, "\\'");
-      const safeJenis = a.jenisAset.replace(/'/g, "\\'");
+      const assetPayload = {
+        kind: 'asset',
+        idAset: a.idAset,
+        simbol: a.simbol,
+        jenisAset: a.jenisAset,
+        totalJumlah: a.totalJumlah,
+        avgHargaBeli,
+        totalInvestasi: a.totalInvestasi,
+        hargaSekarang: a.hargaSekarang,
+        totalValSekarang,
+        nominalReturn,
+        pnl
+      };
 
       if (a.jenisAset === 'Valuta Asing') {
+        const wIdx = walletItems.length;
+        walletItems.push(assetPayload);
         walletHtml += `
-          <div onclick="openAssetDetailModal('${safeId}', '${safeSimbol}', '${safeJenis}', ${a.totalJumlah}, ${avgHargaBeli}, ${a.totalInvestasi}, ${a.hargaSekarang}, ${totalValSekarang}, ${nominalReturn}, ${pnl})" class="cursor-pointer flex items-center justify-between p-3.5 bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800/80 rounded-2xl hover:border-[#0F5132]/40 transition">
+          <div data-wallet-idx="${wIdx}" class="cursor-pointer flex items-center justify-between p-3.5 bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800/80 rounded-2xl hover:border-[#0F5132]/40 transition">
             <div class="flex items-center gap-3">
               ${getAssetLogoHtml(a.simbol)}
               <div>
@@ -2743,8 +2841,10 @@
             </div>
           </div>`;
       } else {
+        const aIdx = assetItems.length;
+        assetItems.push(assetPayload);
         assetHtml += `
-          <div onclick="openAssetDetailModal('${safeId}', '${safeSimbol}', '${safeJenis}', ${a.totalJumlah}, ${avgHargaBeli}, ${a.totalInvestasi}, ${a.hargaSekarang}, ${totalValSekarang}, ${nominalReturn}, ${pnl})" class="cursor-pointer p-4 rounded-[22px] bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800/80 shadow-sm flex items-center justify-between gap-3 hover:border-[#0F5132]/40 transition">
+          <div data-asset-idx="${aIdx}" class="cursor-pointer p-4 rounded-[22px] bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800/80 shadow-sm flex items-center justify-between gap-3 hover:border-[#0F5132]/40 transition">
             <div class="flex items-center gap-3 min-w-0">
               ${getAssetLogoHtml(a.simbol)}
               <div class="min-w-0">
@@ -2762,6 +2862,35 @@
           </div>`;
       }
     });
+
+    walletContainer._walletItems = walletItems;
+    if (walletContainer.dataset.clickBound !== 'true') {
+      walletContainer.dataset.clickBound = 'true';
+      walletContainer.addEventListener('click', function (e) {
+        const el = e.target.closest('[data-wallet-idx]');
+        if (!el) return;
+        const item = (walletContainer._walletItems || [])[Number(el.getAttribute('data-wallet-idx'))];
+        if (!item) return;
+        if (item.kind === 'wallet') {
+          openWalletDetailModal(item.nama, item.bal);
+        } else {
+          openAssetDetailModal(item.idAset, item.simbol, item.jenisAset, item.totalJumlah, item.avgHargaBeli, item.totalInvestasi, item.hargaSekarang, item.totalValSekarang, item.nominalReturn, item.pnl);
+        }
+      });
+    }
+
+    assetContainer._assetItems = assetItems;
+    if (assetContainer.dataset.clickBound !== 'true') {
+      assetContainer.dataset.clickBound = 'true';
+      assetContainer.addEventListener('click', function (e) {
+        const el = e.target.closest('[data-asset-idx]');
+        if (!el) return;
+        const item = (assetContainer._assetItems || [])[Number(el.getAttribute('data-asset-idx'))];
+        if (item) {
+          openAssetDetailModal(item.idAset, item.simbol, item.jenisAset, item.totalJumlah, item.avgHargaBeli, item.totalInvestasi, item.hargaSekarang, item.totalValSekarang, item.nominalReturn, item.pnl);
+        }
+      });
+    }
 
     walletContainer.innerHTML = walletHtml || `<p class="text-center text-xs text-stone-400 italic py-2">Belum ada dompet investasi.</p>`;
     assetContainer.innerHTML = assetHtml || `<p class="text-center text-xs text-stone-400 italic py-4 bg-white dark:bg-[#111613] rounded-2xl border border-stone-200/70 dark:border-stone-800">${t('no-asset')}</p>`;
@@ -3428,11 +3557,13 @@
         currentDateGroup = dateString;
       }
 
-      const isOut = (getProp(tobj, 'Tipe') || '').toString().trim().toUpperCase() === 'OUTFLOW';
-      const sign = isOut ? '-' : '+';
+      const tipeTrx = (getProp(tobj, 'Tipe') || '').toString().trim().toUpperCase();
+      const isOut = tipeTrx === 'OUTFLOW';
+      const isNeutral = tipeTrx === 'NEUTRAL';
+      const sign = isNeutral ? '' : (isOut ? '-' : '+');
       const kategori = getProp(tobj, 'Kategori') || '';
       const akun = getProp(tobj, 'Nama_Akun', 'Akun') || '';
-      const color = isOut ? 'text-red-600 dark:text-red-400' : 'text-[#0F5132] dark:text-emerald-400';
+      const color = isNeutral ? 'text-amber-600 dark:text-amber-400' : (isOut ? 'text-red-600 dark:text-red-400' : 'text-[#0F5132] dark:text-emerald-400');
       const val = extractNumber(getProp(tobj, 'Jumlah'));
       const tobjJSON = encodeURIComponent(JSON.stringify(tobj)).replace(/'/g, '%27');
 

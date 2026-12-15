@@ -83,8 +83,14 @@ function doPost(e) {
     }
 
     const email = (res.email || '').toString().trim();
-    if (!email || !isRegisteredEmail(email)) {
-      return response({ status: 'error', message: 'Sesi tidak valid atau email tidak terdaftar.' });
+    const token = (res.token || '').toString().trim();
+
+    if (action === 'logout') {
+      return response(logoutUser(email, token));
+    }
+
+    if (!email || !token || !isRegisteredEmail(email) || !validateSession(email, token)) {
+      return response({ status: 'unauthorized', message: 'Sesi tidak valid atau telah berakhir. Silakan login ulang.' });
     }
     res.email = email;
 
@@ -93,6 +99,8 @@ function doPost(e) {
         return response(getUserData(email));
       case 'addTransaction':
         return response(addTransaction(res));
+      case 'deleteTransaction':
+        return response(deleteTransaction(res));
       case 'transfer':
         return response(transferFunds(res));
       case 'addRecurring':
@@ -111,6 +119,12 @@ function doPost(e) {
         return response(buyAsset(res));
       case 'sellAsset':
         return response(sellAsset(res));
+      case 'addAccount':
+        return response(addAccount(res));
+      case 'updateAccount':
+        return response(updateAccount(res));
+      case 'deleteAccount':
+        return response(deleteAccount(res));
       case 'addWallet':
         return response(addWallet(res));
       case 'deleteWallet':
@@ -139,6 +153,12 @@ function response(data) {
 // 3. SECURITY, AUTH & GENERAL UTILITIES
 // ============================================================================
 
+const SESSION_TTL_SECONDS = 21600; // 6 jam
+
+function generateId(prefix) {
+  return prefix + "-" + Utilities.getUuid().replace(/-/g, '').substring(0, 12).toUpperCase();
+}
+
 function sanitizeSheetText(val) {
   if (val === undefined || val === null) return "";
   const str = val.toString();
@@ -148,11 +168,82 @@ function sanitizeSheetText(val) {
   return str;
 }
 
-function hashPassword(pass) {
-  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, pass + "_fintrack_salt");
+function sanitizeDateOrText(val) {
+  if (val instanceof Date) return val;
+  if (val === undefined || val === null || val === '') return new Date();
+  return sanitizeSheetText(val);
+}
+
+function sha256Hex(input) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input);
   return digest.map(function (byte) {
     return (byte < 0 ? byte + 256 : byte).toString(16).padStart(2, '0');
   }).join('');
+}
+
+function legacyHashPassword(pass) {
+  return sha256Hex(pass + "_fintrack_salt");
+}
+
+function hashPasswordV2(pass, salt) {
+  let current = salt + ":" + pass;
+  for (let i = 0; i < 1000; i++) {
+    current = sha256Hex(current + ":" + salt);
+  }
+  return "v2$" + salt + "$" + current;
+}
+
+function constantTimeEquals(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function verifyPassword(password, storedPass) {
+  const passStr = password.toString();
+  if (storedPass.indexOf('v2$') === 0) {
+    const parts = storedPass.split('$');
+    if (parts.length !== 3) return { valid: false, needsUpgrade: false };
+    const candidate = hashPasswordV2(passStr, parts[1]);
+    return { valid: constantTimeEquals(candidate, storedPass), needsUpgrade: false };
+  }
+  const legacyHash = legacyHashPassword(passStr);
+  if (constantTimeEquals(legacyHash, storedPass)) {
+    return { valid: true, needsUpgrade: true };
+  }
+  return { valid: false, needsUpgrade: false };
+}
+
+function createSession(email) {
+  const token = "SES-" + Utilities.getUuid();
+  const cache = CacheService.getScriptCache();
+  cache.put("SES_" + token, email.toLowerCase(), SESSION_TTL_SECONDS);
+  return token;
+}
+
+function validateSession(email, token) {
+  if (!email || !token) return false;
+  const cache = CacheService.getScriptCache();
+  const cachedEmail = cache.get("SES_" + token);
+  if (!cachedEmail) return false;
+  if (cachedEmail !== email.toLowerCase()) return false;
+  // Refresh sliding TTL
+  cache.put("SES_" + token, cachedEmail, SESSION_TTL_SECONDS);
+  return true;
+}
+
+function logoutUser(email, token) {
+  if (token) {
+    try {
+      CacheService.getScriptCache().remove("SES_" + token);
+    } catch (e) {}
+  }
+  return { status: 'success', message: 'Berhasil logout.' };
 }
 
 function isRegisteredEmail(email) {
@@ -175,21 +266,23 @@ function loginUser(email, password) {
 
   const data = sheet.getDataRange().getValues();
   const inputEmail = email.toString().trim().toLowerCase();
-  const inputHash = hashPassword(password);
 
   for (let i = 1; i < data.length; i++) {
     const sheetEmail = (data[i][0] || '').toString().trim().toLowerCase();
     const sheetPass = (data[i][2] || '').toString();
     if (sheetEmail === inputEmail) {
-      if (sheetPass === inputHash || sheetPass === password.toString()) {
-        const sessionToken = "SES-" + Utilities.getUuid();
-        if (sheetPass === password.toString() && sheetPass !== inputHash) {
-          sheet.getRange(i + 1, 3).setValue(inputHash);
+      const check = verifyPassword(password, sheetPass);
+      if (check.valid) {
+        const canonicalEmail = data[i][0].toString().trim();
+        if (check.needsUpgrade) {
+          const newSalt = Utilities.getUuid().replace(/-/g, '').substring(0, 16);
+          sheet.getRange(i + 1, 3).setValue(hashPasswordV2(password.toString(), newSalt));
         }
+        const sessionToken = createSession(canonicalEmail);
         return {
           status: 'success',
           name: data[i][1],
-          email: data[i][0].toString().trim(),
+          email: canonicalEmail,
           token: sessionToken
         };
       }
@@ -288,7 +381,7 @@ function updateValasUnits(email, valasSimbol, deltaUnits) {
       const formula = '=IFERROR(GOOGLEFINANCE("CURRENCY:' + sym + 'IDR"), ' + rate + ')';
       sheetPorto.appendRow([
         email,
-        "AST-" + new Date().getTime(),
+        generateId("AST"),
         sym,
         deltaUnits,
         rate,
@@ -367,15 +460,80 @@ function getUserData(email) {
 // ============================================================================
 
 function addTransaction(payload) {
-  const idTrx = payload.refId || ("TRX-" + new Date().getTime());
-  const tglFinal = payload.tanggal || new Date();
+  const idTrx = generateId("TRX");
+  const tglFinal = sanitizeDateOrText(payload.tanggal);
   const sheetTrx = getOrCreateSheet('T_Transaksi');
-  const refId = payload.refId || "";
+  const refId = sanitizeSheetText(payload.refId || "");
   const jumlahFinal = Math.round(Number(payload.jumlah) || 0);
   const tipeFinal = (payload.tipe || '').toString().trim().toUpperCase();
   const akunStr = (payload.akun || '').toString().trim();
 
-  // 1. Simpan Transaksi Utama
+  if (['INFLOW', 'OUTFLOW', 'NEUTRAL'].indexOf(tipeFinal) === -1) {
+    return { status: 'error', message: 'Tipe transaksi tidak valid.' };
+  }
+  if (jumlahFinal <= 0) {
+    return { status: 'error', message: 'Nominal transaksi harus lebih dari 0.' };
+  }
+
+  // 1. Validasi & Update Saldo Akun terlebih dahulu agar tidak terjadi orphan transaction
+  if (tipeFinal === 'INFLOW' || tipeFinal === 'OUTFLOW') {
+    if (akunStr.startsWith("VALAS_")) {
+      const valasSimbol = akunStr.replace("VALAS_", "").trim().toUpperCase();
+      const valasRate = getValasRate(payload.email, valasSimbol);
+      const amountInValas = jumlahFinal / valasRate;
+      if (tipeFinal === 'OUTFLOW') {
+        const sheetPorto = getOrCreateSheet('M_Portofolio');
+        const dataPorto = sheetPorto.getDataRange().getValues();
+        let totalUnits = 0;
+        for (let i = 1; i < dataPorto.length; i++) {
+          if (
+            dataPorto[i][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+            dataPorto[i][2].toString().trim().toUpperCase() === valasSimbol &&
+            dataPorto[i][6].toString().trim() === 'Valuta Asing'
+          ) {
+            totalUnits += Number(dataPorto[i][3]) || 0;
+          }
+        }
+        if ((totalUnits * valasRate) + 1 < jumlahFinal) {
+          return { status: 'error', message: 'Saldo ' + valasSimbol + ' tidak mencukupi.' };
+        }
+      }
+      const deltaUnits = (tipeFinal === 'INFLOW') ? amountInValas : -amountInValas;
+      updateValasUnits(payload.email, valasSimbol, deltaUnits);
+    } else {
+      const sheetAkun = getOrCreateSheet('M_Akun');
+      const dataAkun = sheetAkun.getDataRange().getValues();
+      const headers = dataAkun[0];
+
+      const idxEmail = getColumnIndex(headers, 'Email');
+      const idxAkun = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
+      const idxSaldoReal = getColumnIndex(headers, 'Saldo_Realtime', 'Saldo Realtime');
+
+      if (idxEmail !== -1 && idxAkun !== -1 && idxSaldoReal !== -1) {
+        let accRow = -1;
+        let saldoLama = 0;
+        for (let i = 1; i < dataAkun.length; i++) {
+          if (
+            dataAkun[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+            dataAkun[i][idxAkun].toString().trim() === akunStr
+          ) {
+            accRow = i + 1;
+            saldoLama = Number(dataAkun[i][idxSaldoReal]) || 0;
+            break;
+          }
+        }
+        if (accRow !== -1) {
+          if (tipeFinal === 'OUTFLOW' && saldoLama < jumlahFinal) {
+            return { status: 'error', message: 'Saldo rekening tidak mencukupi.' };
+          }
+          const newBalance = (tipeFinal === 'INFLOW') ? saldoLama + jumlahFinal : saldoLama - jumlahFinal;
+          sheetAkun.getRange(accRow, idxSaldoReal + 1).setValue(newBalance);
+        }
+      }
+    }
+  }
+
+  // 2. Simpan Transaksi Utama
   sheetTrx.appendRow([
     payload.email,
     idTrx,
@@ -388,7 +546,7 @@ function addTransaction(payload) {
     refId
   ]);
 
-  // 2. Simpan Detail Item (Jika Ada)
+  // 3. Simpan Detail Item (Jika Ada)
   if (payload.itemsDetail) {
     try {
       const sheetDetail = getOrCreateSheet("T_Transaksi_Detail");
@@ -411,32 +569,71 @@ function addTransaction(payload) {
     }
   }
 
-  // 3. Update Saldo Akun (VALAS vs IDR REGULER; NEUTRAL tidak mengubah saldo)
-  if (tipeFinal === 'INFLOW' || tipeFinal === 'OUTFLOW') {
-    if (akunStr.startsWith("VALAS_")) {
-      const valasSimbol = akunStr.replace("VALAS_", "").trim().toUpperCase();
+  return { status: 'success', trxId: idTrx };
+}
+
+function deleteTransaction(payload) {
+  const idTrx = (payload.idTrx || '').toString().trim();
+  if (!idTrx) {
+    return { status: 'error', message: 'ID transaksi tidak valid.' };
+  }
+
+  const sheetTrx = getOrCreateSheet('T_Transaksi');
+  const data = sheetTrx.getDataRange().getValues();
+  const headers = data[0];
+  const idxEmail = getColumnIndex(headers, 'Email');
+  const idxId = getColumnIndex(headers, 'ID_Transaksi', 'ID Trx', 'ID');
+  const idxTipe = getColumnIndex(headers, 'Tipe');
+  const idxAkun = getColumnIndex(headers, 'Akun', 'Nama_Akun');
+  const idxJumlah = getColumnIndex(headers, 'Jumlah');
+
+  let targetRow = -1;
+  let tipe = '';
+  let akunStr = '';
+  let jumlah = 0;
+
+  for (let i = 1; i < data.length; i++) {
+    if (
+      data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+      data[i][idxId].toString().trim() === idTrx
+    ) {
+      targetRow = i + 1;
+      tipe = (data[i][idxTipe] || '').toString().trim().toUpperCase();
+      akunStr = (data[i][idxAkun] || '').toString().trim();
+      jumlah = Math.round(Number(data[i][idxJumlah]) || 0);
+      break;
+    }
+  }
+
+  if (targetRow === -1) {
+    return { status: 'error', message: 'Transaksi tidak ditemukan.' };
+  }
+
+  // Pulihkan saldo akun jika INFLOW atau OUTFLOW
+  if ((tipe === 'INFLOW' || tipe === 'OUTFLOW') && jumlah > 0 && akunStr && akunStr !== '-') {
+    if (akunStr.startsWith('VALAS_')) {
+      const valasSimbol = akunStr.replace('VALAS_', '').trim().toUpperCase();
       const valasRate = getValasRate(payload.email, valasSimbol);
-      const amountInValas = jumlahFinal / valasRate;
-      const deltaUnits = (tipeFinal === 'INFLOW') ? amountInValas : -amountInValas;
-      updateValasUnits(payload.email, valasSimbol, deltaUnits);
+      const amountInValas = jumlah / valasRate;
+      const reverseDelta = (tipe === 'INFLOW') ? -amountInValas : amountInValas;
+      updateValasUnits(payload.email, valasSimbol, reverseDelta);
     } else {
       const sheetAkun = getOrCreateSheet('M_Akun');
       const dataAkun = sheetAkun.getDataRange().getValues();
-      const headers = dataAkun[0];
+      const accHeaders = dataAkun[0];
+      const aIdxEmail = getColumnIndex(accHeaders, 'Email');
+      const aIdxAkun = getColumnIndex(accHeaders, 'Nama_Akun', 'Nama Akun');
+      const aIdxSaldo = getColumnIndex(accHeaders, 'Saldo_Realtime', 'Saldo Realtime');
 
-      const idxEmail = getColumnIndex(headers, 'Email');
-      const idxAkun = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
-      const idxSaldoReal = getColumnIndex(headers, 'Saldo_Realtime', 'Saldo Realtime');
-
-      if (idxEmail !== -1 && idxAkun !== -1 && idxSaldoReal !== -1) {
+      if (aIdxEmail !== -1 && aIdxAkun !== -1 && aIdxSaldo !== -1) {
         for (let i = 1; i < dataAkun.length; i++) {
           if (
-            dataAkun[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
-            dataAkun[i][idxAkun].toString().trim() === akunStr
+            dataAkun[i][aIdxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+            dataAkun[i][aIdxAkun].toString().trim() === akunStr
           ) {
-            const saldoLama = Number(dataAkun[i][idxSaldoReal]) || 0;
-            const newBalance = (tipeFinal === 'INFLOW') ? saldoLama + jumlahFinal : saldoLama - jumlahFinal;
-            sheetAkun.getRange(i + 1, idxSaldoReal + 1).setValue(newBalance);
+            const saldoLama = Number(dataAkun[i][aIdxSaldo]) || 0;
+            const restored = (tipe === 'INFLOW') ? (saldoLama - jumlah) : (saldoLama + jumlah);
+            sheetAkun.getRange(i + 1, aIdxSaldo + 1).setValue(restored);
             break;
           }
         }
@@ -444,7 +641,22 @@ function addTransaction(payload) {
     }
   }
 
-  return { status: 'success', trxId: idTrx };
+  // Hapus detail item terkait (jika ada)
+  const sheetDetail = getSS().getSheetByName('T_Transaksi_Detail');
+  if (sheetDetail) {
+    const detData = sheetDetail.getDataRange().getValues();
+    for (let j = detData.length - 1; j >= 1; j--) {
+      if (
+        detData[j][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+        detData[j][1].toString().trim() === idTrx
+      ) {
+        sheetDetail.deleteRow(j + 1);
+      }
+    }
+  }
+
+  sheetTrx.deleteRow(targetRow);
+  return { status: 'success' };
 }
 
 function transferFunds(payload) {
@@ -453,9 +665,8 @@ function transferFunds(payload) {
   const amount = Math.round(Number(payload.amount) || 0);
   const admin = Math.round(Number(payload.admin) || 0);
   const desc = payload.desc || ("Transfer dari " + fromAcc + " ke " + toAcc);
-  const tgl = payload.tanggal || new Date();
-  const nowMs = new Date().getTime();
-  const refId = "TF-" + nowMs;
+  const tgl = sanitizeDateOrText(payload.tanggal);
+  const refId = generateId("TF");
 
   if (amount <= 0 || !fromAcc || !toAcc || fromAcc === toAcc) {
     return { status: 'error', message: 'Parameter transfer tidak valid.' };
@@ -542,16 +753,16 @@ function transferFunds(payload) {
   // Catat histori transaksi mutasi
   const sheetTrx = getOrCreateSheet('T_Transaksi');
   sheetTrx.appendRow([
-    payload.email, "TRX-" + nowMs, tgl, 'OUTFLOW',
+    payload.email, generateId("TRX"), tgl, 'OUTFLOW',
     sanitizeSheetText(fromAcc), 'Transfer Keluar', amount, sanitizeSheetText(desc), refId
   ]);
   sheetTrx.appendRow([
-    payload.email, "TRX-" + (nowMs + 1), tgl, 'INFLOW',
+    payload.email, generateId("TRX"), tgl, 'INFLOW',
     sanitizeSheetText(toAcc), 'Transfer Masuk', amount, sanitizeSheetText(desc), refId
   ]);
   if (admin > 0) {
     sheetTrx.appendRow([
-      payload.email, "TRX-" + (nowMs + 2), tgl, 'OUTFLOW',
+      payload.email, generateId("TRX"), tgl, 'OUTFLOW',
       sanitizeSheetText(fromAcc), 'Biaya Admin', admin, sanitizeSheetText("Admin tf ke " + toAcc), refId
     ]);
   }
@@ -566,11 +777,11 @@ function transferFunds(payload) {
 function addRecurring(payload) {
   getOrCreateSheet('M_Recurring').appendRow([
     payload.email,
-    "REC-" + new Date().getTime(),
+    generateId("REC"),
     sanitizeSheetText(payload.nama),
     Math.round(Number(payload.nominal) || 0),
     sanitizeSheetText(payload.frekuensi),
-    payload.tgl_tagihan,
+    sanitizeSheetText(payload.tgl_tagihan),
     sanitizeSheetText(payload.akun)
   ]);
   return { status: 'success' };
@@ -593,11 +804,147 @@ function deleteRecurring(payload) {
   return { status: 'error', message: 'Data langganan tidak ditemukan.' };
 }
 
+function addAccount(payload) {
+  const nama = (payload.nama || '').toString().trim();
+  const tipe = (payload.tipe || 'Bank').toString().trim();
+  const atasNama = (payload.atasNama || '').toString().trim();
+  const noRek = (payload.noRek || '').toString().trim();
+  const saldo = Math.round(Number(payload.saldo) || 0);
+
+  if (!nama) {
+    return { status: 'error', message: 'Nama rekening wajib diisi.' };
+  }
+
+  const sheet = getOrCreateSheet('M_Akun');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0];
+  const idxEmail = getColumnIndex(headers, 'Email');
+  const idxNama = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
+
+  for (let i = 1; i < data.length; i++) {
+    if (
+      data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+      data[i][idxNama].toString().trim().toLowerCase() === nama.toLowerCase()
+    ) {
+      return { status: 'error', message: 'Rekening dengan nama tersebut sudah ada.' };
+    }
+  }
+
+  sheet.appendRow([
+    payload.email,
+    generateId("ACC"),
+    sanitizeSheetText(nama),
+    sanitizeSheetText(tipe),
+    sanitizeSheetText(atasNama || nama),
+    sanitizeSheetText(noRek),
+    saldo,
+    saldo
+  ]);
+  return { status: 'success' };
+}
+
+function updateAccount(payload) {
+  const idAkun = (payload.idAkun || '').toString().trim();
+  const oldNama = (payload.oldNama || '').toString().trim();
+  const nama = (payload.nama || '').toString().trim();
+  const tipe = (payload.tipe || 'Bank').toString().trim();
+  const atasNama = (payload.atasNama || '').toString().trim();
+  const noRek = (payload.noRek || '').toString().trim();
+  const saldoBaru = Math.round(Number(payload.saldo) || 0);
+
+  if (!nama) {
+    return { status: 'error', message: 'Nama rekening wajib diisi.' };
+  }
+
+  const sheet = getOrCreateSheet('M_Akun');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0];
+  const idxEmail = getColumnIndex(headers, 'Email');
+  const idxId = getColumnIndex(headers, 'ID_Akun', 'ID Akun');
+  const idxNama = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
+  const idxTipe = getColumnIndex(headers, 'Tipe_Akun', 'Tipe Akun');
+  const idxHolder = getColumnIndex(headers, 'Atas_Nama', 'Atas Nama');
+  const idxNoRek = getColumnIndex(headers, 'Nomor_Rekening', 'Nomor Rekening');
+  const idxSaldoReal = getColumnIndex(headers, 'Saldo_Realtime', 'Saldo Realtime');
+
+  let targetRow = -1;
+  let saldoLama = 0;
+
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase()) {
+      const rowId = idxId !== -1 ? (data[i][idxId] || '').toString().trim() : '';
+      const rowNama = idxNama !== -1 ? (data[i][idxNama] || '').toString().trim() : '';
+      if ((idAkun && rowId === idAkun) || (oldNama && rowNama.toLowerCase() === oldNama.toLowerCase())) {
+        targetRow = i + 1;
+        saldoLama = idxSaldoReal !== -1 ? (Number(data[i][idxSaldoReal]) || 0) : 0;
+        break;
+      }
+    }
+  }
+
+  if (targetRow === -1) {
+    return { status: 'error', message: 'Rekening tidak ditemukan.' };
+  }
+
+  if (idxNama !== -1) sheet.getRange(targetRow, idxNama + 1).setValue(sanitizeSheetText(nama));
+  if (idxTipe !== -1) sheet.getRange(targetRow, idxTipe + 1).setValue(sanitizeSheetText(tipe));
+  if (idxHolder !== -1) sheet.getRange(targetRow, idxHolder + 1).setValue(sanitizeSheetText(atasNama));
+  if (idxNoRek !== -1) sheet.getRange(targetRow, idxNoRek + 1).setValue(sanitizeSheetText(noRek));
+  if (idxSaldoReal !== -1) sheet.getRange(targetRow, idxSaldoReal + 1).setValue(saldoBaru);
+
+  const delta = saldoBaru - saldoLama;
+  if (payload.recordAdjustment && delta !== 0) {
+    const sheetTrx = getOrCreateSheet('T_Transaksi');
+    const tipeAdj = delta > 0 ? 'INFLOW' : 'OUTFLOW';
+    const note = (payload.adjNote || '').toString().trim() || 'Penyesuaian Saldo Rekening';
+    sheetTrx.appendRow([
+      payload.email,
+      generateId("TRX"),
+      new Date(),
+      tipeAdj,
+      sanitizeSheetText(nama),
+      'Penyesuaian Saldo',
+      Math.abs(delta),
+      sanitizeSheetText(note),
+      ''
+    ]);
+  }
+
+  return { status: 'success' };
+}
+
+function deleteAccount(payload) {
+  const idAkun = (payload.idAkun || '').toString().trim();
+  const nama = (payload.nama || '').toString().trim().toLowerCase();
+  if (!idAkun && !nama) {
+    return { status: 'error', message: 'Identitas rekening tidak valid.' };
+  }
+
+  const sheet = getOrCreateSheet('M_Akun');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0];
+  const idxEmail = getColumnIndex(headers, 'Email');
+  const idxId = getColumnIndex(headers, 'ID_Akun', 'ID Akun');
+  const idxNama = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
+
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase()) {
+      const rowId = idxId !== -1 ? (data[i][idxId] || '').toString().trim() : '';
+      const rowNama = idxNama !== -1 ? (data[i][idxNama] || '').toString().trim().toLowerCase() : '';
+      if ((idAkun && rowId === idAkun) || (nama && rowNama === nama)) {
+        sheet.deleteRow(i + 1);
+        return { status: 'success' };
+      }
+    }
+  }
+  return { status: 'error', message: 'Rekening tidak ditemukan.' };
+}
+
 function addWallet(payload) {
   const initialSaldo = Math.round(Number(payload.saldo) || 0);
   getOrCreateSheet('M_Akun').appendRow([
     payload.email,
-    "ACC-" + new Date().getTime(),
+    generateId("ACC"),
     sanitizeSheetText(payload.nama),
     'Wallet Investasi',
     sanitizeSheetText(payload.nama),
@@ -633,7 +980,7 @@ function deleteWallet(payload) {
 function addGoal(payload) {
   getOrCreateSheet('M_Goals').appendRow([
     payload.email,
-    "GOAL-" + new Date().getTime(),
+    generateId("GOAL"),
     sanitizeSheetText(payload.nama),
     Math.round(Number(payload.target) || 0),
     0,
@@ -679,8 +1026,7 @@ function manageGoalFunds(payload) {
           keterangan: 'Pencairan: ' + targetGoal
         });
       } else if (payload.tipeAksi === 'add') {
-        sheetGoal.getRange(i + 1, 5).setValue(currentTerkumpul + nominal);
-        return addTransaction({
+        const trxRes = addTransaction({
           email: payload.email,
           tipe: 'OUTFLOW',
           akun: payload.akun,
@@ -688,6 +1034,11 @@ function manageGoalFunds(payload) {
           jumlah: nominal,
           keterangan: 'Nabung: ' + targetGoal
         });
+        if (trxRes.status !== 'success') {
+          return trxRes;
+        }
+        sheetGoal.getRange(i + 1, 5).setValue(currentTerkumpul + nominal);
+        return trxRes;
       }
     }
   }
@@ -729,7 +1080,7 @@ function addDebt(payload) {
     sheetDebt.getRange(existingIndex + 1, 5).setValue(currentAwal + newAmount);
     sheetDebt.getRange(existingIndex + 1, 6).setValue(currentSisa + newAmount);
   } else {
-    targetId = "DEBT-" + new Date().getTime();
+    targetId = generateId("DEBT");
     sheetDebt.appendRow([
       payload.email,
       targetId,
@@ -745,7 +1096,7 @@ function addDebt(payload) {
   const ketMsg = kontakClean + " bertambah";
   sheetTrx.appendRow([
     payload.email,
-    "TRX-" + new Date().getTime(),
+    generateId("TRX"),
     new Date(),
     "NEUTRAL",
     "-",
@@ -807,7 +1158,7 @@ function payDebt(payload) {
 
 function buyAsset(payload) {
   const sheetPorto = getOrCreateSheet('M_Portofolio');
-  const idAset = "AST-" + new Date().getTime();
+  const idAset = generateId("AST");
   const pureSimbol = (payload.simbol || '').toString().toUpperCase().replace(/[^A-Z0-9.\-_]/g, '').trim();
   const jenis = (payload.jenis || '').toString().trim();
   const jumlah = Number(payload.jumlah) || 0;
@@ -816,6 +1167,28 @@ function buyAsset(payload) {
 
   if (!pureSimbol || jumlah <= 0 || harga <= 0) {
     return { status: 'error', message: 'Detail pembelian aset tidak valid.' };
+  }
+
+  let totalHargaIDR = Number(payload.totalHarga) || (jumlah * harga);
+  let keteranganStr = 'Beli Aset: ' + pureSimbol;
+
+  if (mataUang !== 'IDR') {
+    const valasRate = getValasRate(payload.email, mataUang);
+    totalHargaIDR = (Number(payload.totalHarga) || (jumlah * harga)) * valasRate;
+    keteranganStr += ' (' + (Number(payload.totalHarga) || (jumlah * harga)) + ' ' + mataUang + ')';
+  }
+
+  // Potong saldo terlebih dahulu; jika saldo kurang, batalkan pencatatan aset
+  const trxRes = addTransaction({
+    email: payload.email,
+    tipe: 'OUTFLOW',
+    akun: payload.akun,
+    kategori: 'Tabungan & Investasi',
+    jumlah: totalHargaIDR,
+    keterangan: keteranganStr
+  });
+  if (trxRes.status !== 'success') {
+    return trxRes;
   }
 
   let formula = harga;
@@ -836,27 +1209,11 @@ function buyAsset(payload) {
     jumlah,
     harga,
     formula,
-    jenis,
+    sanitizeSheetText(jenis),
     mataUang
   ]);
 
-  let totalHargaIDR = Number(payload.totalHarga) || (jumlah * harga);
-  let keteranganStr = 'Beli Aset: ' + pureSimbol;
-
-  if (mataUang !== 'IDR') {
-    const valasRate = getValasRate(payload.email, mataUang);
-    totalHargaIDR = (Number(payload.totalHarga) || (jumlah * harga)) * valasRate;
-    keteranganStr += ' (' + (Number(payload.totalHarga) || (jumlah * harga)) + ' ' + mataUang + ')';
-  }
-
-  return addTransaction({
-    email: payload.email,
-    tipe: 'OUTFLOW',
-    akun: payload.akun,
-    kategori: 'Tabungan & Investasi',
-    jumlah: totalHargaIDR,
-    keterangan: keteranganStr
-  });
+  return trxRes;
 }
 
 function sellAsset(payload) {
@@ -895,6 +1252,11 @@ function sellAsset(payload) {
 
   if (lots.length === 0) {
     return { status: 'error', message: 'Aset tidak ditemukan.' };
+  }
+
+  const totalOwnedUnits = lots.reduce(function (sum, l) { return sum + l.units; }, 0);
+  if (totalOwnedUnits + 1e-7 < remainingToSell) {
+    return { status: 'error', message: 'Jumlah unit aset tidak mencukupi untuk dijual.' };
   }
 
   lots.sort(function (a, b) {
