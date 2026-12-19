@@ -342,8 +342,21 @@
   /* --------------------------------------------------------------------------
    * 4. CORE HELPERS (CURRENCY, PRIVACY, THEME, I18N, TOAST)
    * -------------------------------------------------------------------------- */
+  function isValidGasUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    try {
+      const parsed = new URL(url.trim());
+      return parsed.protocol === 'https:' &&
+        parsed.hostname === 'script.google.com' &&
+        parsed.pathname.startsWith('/macros/s/');
+    } catch (e) {
+      return false;
+    }
+  }
+
   function getApiUrl() {
-    return localStorage.getItem(GAS_URL_KEY) || DEFAULT_API_URL;
+    const saved = localStorage.getItem(GAS_URL_KEY);
+    return isValidGasUrl(saved) ? saved.trim() : DEFAULT_API_URL;
   }
 
   function t(key) {
@@ -626,8 +639,16 @@
   window.applyPrivacyMasks = function () {
     document.querySelectorAll('.privacy-mask').forEach(el => {
       const val = extractNumber(el.getAttribute('data-value') || 0);
-      el.innerText = isPrivate ? '••••••••' : toRp(val);
+      if (isPrivate) {
+        el.innerText = '••••••••';
+      } else {
+        const showPlus = el.getAttribute('data-show-plus') === 'true' && val >= 0;
+        el.innerText = `${showPlus ? '+' : ''}${toRp(val)}`;
+      }
     });
+    if (window.lastAssetData && document.getElementById('modal-asset-detail') && !document.getElementById('modal-asset-detail').classList.contains('hidden')) {
+      window.updateAssetDetailCurrencyView();
+    }
   };
 
   /* --------------------------------------------------------------------------
@@ -653,7 +674,7 @@
     const logoSrc = getAccountLogo(accountName);
     const initial = escapeHtml((accountName || 'AK').substring(0, 2).toUpperCase());
     if (logoSrc) {
-      return `<img src="${logoSrc}" onerror="this.onerror=null; this.outerHTML='<div class=\\'${sizeClass} rounded-full bg-[#EDF5F0] dark:bg-emerald-500/15 flex items-center justify-center text-[#0F5132] dark:text-emerald-300 font-extrabold text-xs shrink-0\\'>${initial}</div>';" class="${sizeClass} object-contain rounded-full bg-white dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 p-1 shrink-0">`;
+      return `<img src="${logoSrc}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" class="${sizeClass} object-contain rounded-full bg-white dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 p-1 shrink-0"><div style="display:none" class="${sizeClass} rounded-full bg-[#EDF5F0] dark:bg-emerald-500/15 items-center justify-center text-[#0F5132] dark:text-emerald-300 font-extrabold text-xs shrink-0">${initial}</div>`;
     }
     return `<div class="${sizeClass} rounded-full bg-[#EDF5F0] dark:bg-emerald-500/15 flex items-center justify-center text-[#0F5132] dark:text-emerald-300 font-extrabold text-xs shrink-0">${initial}</div>`;
   }
@@ -934,8 +955,8 @@
         });
       }
       const now = new Date();
-      document.getElementById('form-trx-date').value = now.toISOString().split('T')[0];
-      document.getElementById('form-trx-time').value = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+      document.getElementById('form-trx-date').value = getLocalDateStr(now);
+      document.getElementById('form-trx-time').value = getLocalTimeStr(now);
 
       currentScannedItems = [];
       window.isAdvanceMode = false;
@@ -1600,11 +1621,10 @@
     }
 
     if (isAdvMode && hasCustomCategory) {
-      let allSuccess = true;
+      const batchList = [];
       for (const cat in itemsByCategory) {
         const group = itemsByCategory[cat];
-        let success = await apiPost({
-          action: 'addTransaction',
+        batchList.push({
           tipe: type,
           akun: account,
           jumlah: group.total,
@@ -1614,22 +1634,20 @@
           itemsDetail: JSON.stringify(group.items),
           refId: receiptRefId
         });
-        if (!success) allSuccess = false;
+      }
+      if (admin > 0) {
+        batchList.push({
+          tipe: 'OUTFLOW',
+          akun: account,
+          jumlah: admin,
+          kategori: 'Biaya Admin',
+          keterangan: 'Admin trx split',
+          tanggal: combinedDateTime,
+          refId: receiptRefId
+        });
       }
 
-      if (allSuccess) {
-        if (admin > 0) {
-          await apiPost({
-            action: 'addTransaction',
-            tipe: 'OUTFLOW',
-            akun: account,
-            jumlah: admin,
-            kategori: 'Biaya Admin',
-            keterangan: 'Admin trx split',
-            tanggal: combinedDateTime,
-            refId: receiptRefId
-          });
-        }
+      if (await apiPost({ action: 'addBatchTransactions', transactions: batchList })) {
         await fetchAllData();
         closeModal('modal-trx', true);
         showToast(currentLang === 'id' ? 'Transaksi tersimpan' : 'Transaction saved', 'success');
@@ -1759,9 +1777,9 @@
         amountInput.value = total;
         formatRupiahInput(amountInput);
 
-        document.getElementById('form-trx-date').value = result.data.date || new Date().toISOString().split('T')[0];
         const now = new Date();
-        document.getElementById('form-trx-time').value = result.data.time || (now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0'));
+        document.getElementById('form-trx-date').value = result.data.date || getLocalDateStr(now);
+        document.getElementById('form-trx-time').value = result.data.time || getLocalTimeStr(now);
 
         currentScannedItems = result.data.items || [];
         window.isAdvanceMode = false;
@@ -1873,7 +1891,7 @@
     }
 
     const now = new Date();
-    const combinedDateTime = now.toISOString().split('T')[0] + ' ' + now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+    const combinedDateTime = `${getLocalDateStr(now)} ${getLocalTimeStr(now)}`;
     if (await apiPost({
       action: 'addTransaction',
       tipe: 'OUTFLOW',
@@ -1958,7 +1976,8 @@
       const diffDays = dueDay - currentDay;
       if (diffDays >= -3 && diffDays <= 5) {
         alerts.push({
-          label: `${nama} (${toRp(nominal)})`,
+          nama: nama,
+          nominal: nominal,
           days: diffDays
         });
       }
@@ -1977,7 +1996,7 @@
           ? `<span class="text-amber-700 dark:text-amber-300 font-extrabold">Hari Ini</span>`
           : `<span class="text-amber-700 dark:text-amber-300 font-bold">H-${a.days}</span>`;
       return `<div class="flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
-        <span class="truncate font-medium">• ${escapeHtml(a.label)}</span>
+        <span class="truncate font-medium">• ${escapeHtml(a.nama)} (<span class="privacy-mask" data-value="${a.nominal}">${isPrivate ? '••••••••' : toRp(a.nominal)}</span>)</span>
         <span class="shrink-0">${tag}</span>
       </div>`;
     }).join('');
@@ -2417,6 +2436,7 @@
       idAset: idAset,
       simbol: simbol,
       jumlahJual: unitDijual,
+      hargaJual: hargaJual,
       totalDapat: Math.round(unitDijual * hargaJual),
       akunTujuan: akunTujuan
     })) {
@@ -2464,7 +2484,7 @@
     setBtnState('btn-dividend-submit', true);
     const desc = currentLang === 'en' ? `Receiving dividend for stock ${simbol}` : `Menerima dividen saham ${simbol}`;
     const now = new Date();
-    const combinedDateTime = now.toISOString().split('T')[0] + ' ' + now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+    const combinedDateTime = `${getLocalDateStr(now)} ${getLocalTimeStr(now)}`;
 
     if (await apiPost({
       action: 'addTransaction',
@@ -2549,7 +2569,10 @@
     if (netBadge) {
       const net = inc - exp;
       netBadge.classList.remove('hidden');
-      netBadge.innerText = `${net >= 0 ? '+' : ''}${toRp(net)}`;
+      netBadge.classList.add('privacy-mask');
+      netBadge.setAttribute('data-value', net);
+      netBadge.setAttribute('data-show-plus', 'true');
+      netBadge.innerText = isPrivate ? '••••••••' : `${net >= 0 ? '+' : ''}${toRp(net)}`;
     }
 
     renderDueAlerts();
@@ -2832,7 +2855,7 @@
               ${getAssetLogoHtml(a.simbol)}
               <div>
                 <p class="text-xs font-extrabold text-stone-900 dark:text-white">${escapeHtml(a.simbol)} Wallet</p>
-                <p class="text-[10px] text-stone-400">${a.totalJumlah.toLocaleString('en-US', { maximumFractionDigits: 4 })} Unit • Live: ${toRp(a.hargaSekarang)}</p>
+                <p class="text-[10px] text-stone-400">${a.totalJumlah.toLocaleString('en-US', { maximumFractionDigits: 4 })} Unit • Live: <span class="privacy-mask" data-value="${a.hargaSekarang}">${isPrivate ? '••••••••' : toRp(a.hargaSekarang)}</span></p>
               </div>
             </div>
             <div class="text-right">
@@ -2852,7 +2875,7 @@
                   <p class="text-xs font-extrabold text-stone-900 dark:text-white truncate">${escapeHtml(a.simbol)}</p>
                   <span class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#EDF5F0] dark:bg-emerald-500/15 text-[#0F5132] dark:text-emerald-300">${escapeHtml(a.jenisAset || 'Asset')}</span>
                 </div>
-                <p class="text-[10px] text-stone-500 dark:text-stone-400 mt-0.5">${a.totalJumlah.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${t('unit')} • ${t('live')}: ${toRp(a.hargaSekarang)}</p>
+                <p class="text-[10px] text-stone-500 dark:text-stone-400 mt-0.5">${a.totalJumlah.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${t('unit')} • ${t('live')}: <span class="privacy-mask" data-value="${a.hargaSekarang}">${isPrivate ? '••••••••' : toRp(a.hargaSekarang)}</span></p>
               </div>
             </div>
             <div class="text-right shrink-0">
@@ -3020,7 +3043,7 @@
 
     let pnlSign = nominalReturn > 0 ? '+' : '';
     let pnlColor = nominalReturn >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400';
-    let fullReturnString = `${pnlSign}${fmt(Math.abs(nominalReturn))} (${pnlSign}${pnlPercent.toFixed(2)}%)`;
+    let fullReturnString = isPrivate ? '••••••••' : `${pnlSign}${fmt(Math.abs(nominalReturn))} (${pnlSign}${pnlPercent.toFixed(2)}%)`;
 
     document.getElementById('det-aset-return').innerText = fullReturnString;
     document.getElementById('det-aset-return').className = `text-xs font-bold text-right ${pnlColor}`;
@@ -3372,7 +3395,8 @@
       });
       accEl.innerHTML = `<option value="ALL">${t('opt-all-acc')}</option>` +
         Array.from(accNames).map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
-      accEl.value = cur;
+      accEl.value = accNames.has(cur) ? cur : 'ALL';
+      historyAccountFilter = accEl.value;
     }
     if (catEl) {
       const cur = catEl.value || 'ALL';
@@ -3383,8 +3407,18 @@
       });
       catEl.innerHTML = `<option value="ALL">${t('opt-all-cat')}</option>` +
         Array.from(cats).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-      catEl.value = cur;
+      catEl.value = cats.has(cur) ? cur : 'ALL';
+      historyCategoryFilter = catEl.value;
     }
+  }
+
+  function parseLocalDateInput(val, endOfDay = false) {
+    if (!val || typeof val !== 'string') return null;
+    const parts = val.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return null;
+    return endOfDay
+      ? new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999)
+      : new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
   }
 
   function getFilteredTransactions() {
@@ -3397,14 +3431,13 @@
       if (histFilterTime === 'month') {
         return txDate.getMonth() === today.getMonth() && txDate.getFullYear() === today.getFullYear();
       } else if (histFilterTime === '7days') {
-        const s = new Date(today);
-        s.setDate(today.getDate() - 7);
-        return txDate >= s && txDate <= today;
+        const s = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7, 0, 0, 0, 0);
+        const e = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+        return txDate >= s && txDate <= e;
       } else if (histFilterTime === 'custom') {
-        const s = document.getElementById('date-start')?.valueAsDate;
-        const e = document.getElementById('date-end')?.valueAsDate;
+        const s = parseLocalDateInput(document.getElementById('date-start')?.value, false);
+        const e = parseLocalDateInput(document.getElementById('date-end')?.value, true);
         if (!s || !e) return true;
-        e.setHours(23, 59, 59, 999);
         return txDate >= s && txDate <= e;
       }
       return true;
@@ -3765,8 +3798,9 @@
 
       if (isAllAccounts) {
         (appData.M_Akun || []).forEach(acc => {
+          let tipeAkun = getProp(acc, 'Tipe_Akun', 'Tipe Akun') || '';
           let namaAkun = getProp(acc, 'Nama_Akun', 'Nama Akun') || '';
-          if (namaAkun.toUpperCase().includes('RDN')) return;
+          if (tipeAkun === 'Wallet Investasi' || namaAkun.toUpperCase().includes('RDN')) return;
           let valReal = getProp(acc, 'Saldo_Realtime', 'Saldo Realtime');
           let valAwal = getProp(acc, 'Saldo_Awal', 'Saldo Awal');
           currentRealtimeBalance += extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
@@ -3990,6 +4024,10 @@
   window.saveGasUrl = async function () {
     const val = (document.getElementById('gas-url-input')?.value || '').trim();
     if (val) {
+      if (!isValidGasUrl(val)) {
+        showToast(currentLang === 'id' ? 'URL harus berupa HTTPS Google Apps Script (script.google.com/macros/s/...).' : 'URL must be a valid HTTPS Google Apps Script endpoint.', 'error');
+        return;
+      }
       localStorage.setItem(GAS_URL_KEY, val);
     } else {
       localStorage.removeItem(GAS_URL_KEY);

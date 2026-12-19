@@ -89,7 +89,7 @@ function doPost(e) {
       return response(logoutUser(email, token));
     }
 
-    if (!email || !token || !isRegisteredEmail(email) || !validateSession(email, token)) {
+    if (!email || !token || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !isRegisteredEmail(email) || !validateSession(email, token)) {
       return response({ status: 'unauthorized', message: 'Sesi tidak valid atau telah berakhir. Silakan login ulang.' });
     }
     res.email = email;
@@ -99,6 +99,8 @@ function doPost(e) {
         return response(getUserData(email));
       case 'addTransaction':
         return response(addTransaction(res));
+      case 'addBatchTransactions':
+        return response(addBatchTransactions(res));
       case 'deleteTransaction':
         return response(deleteTransaction(res));
       case 'transfer':
@@ -238,9 +240,13 @@ function validateSession(email, token) {
 }
 
 function logoutUser(email, token) {
-  if (token) {
+  if (token && email) {
     try {
-      CacheService.getScriptCache().remove("SES_" + token);
+      const cache = CacheService.getScriptCache();
+      const cachedEmail = cache.get("SES_" + token);
+      if (cachedEmail && cachedEmail === email.toString().trim().toLowerCase()) {
+        cache.remove("SES_" + token);
+      }
     } catch (e) {}
   }
   return { status: 'success', message: 'Berhasil logout.' };
@@ -264,8 +270,15 @@ function loginUser(email, password) {
   if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
   if (!email || !password) return { status: 'error', message: 'Email dan password wajib diisi.' };
 
-  const data = sheet.getDataRange().getValues();
   const inputEmail = email.toString().trim().toLowerCase();
+  const cache = CacheService.getScriptCache();
+  const failKey = "LOGIN_FAIL_" + sha256Hex(inputEmail);
+  const failCount = Number(cache.get(failKey) || 0);
+  if (failCount >= 5) {
+    return { status: 'error', message: 'Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.' };
+  }
+
+  const data = sheet.getDataRange().getValues();
 
   for (let i = 1; i < data.length; i++) {
     const sheetEmail = (data[i][0] || '').toString().trim().toLowerCase();
@@ -273,6 +286,7 @@ function loginUser(email, password) {
     if (sheetEmail === inputEmail) {
       const check = verifyPassword(password, sheetPass);
       if (check.valid) {
+        cache.remove(failKey);
         const canonicalEmail = data[i][0].toString().trim();
         if (check.needsUpgrade) {
           const newSalt = Utilities.getUuid().replace(/-/g, '').substring(0, 16);
@@ -288,6 +302,7 @@ function loginUser(email, password) {
       }
     }
   }
+  cache.put(failKey, String(failCount + 1), 900);
   return { status: 'error', message: 'Email atau Password salah.' };
 }
 
@@ -305,11 +320,25 @@ function getColumnIndex(headers, ...candidates) {
 function parseValidNumber(val) {
   if (val === undefined || val === null || val === '') return NaN;
   if (typeof val === 'number') return isFinite(val) ? val : NaN;
-  const str = val.toString().trim();
+  let str = val.toString().trim();
   if (str.startsWith('#') || str.toLowerCase().includes('loading') || str.toLowerCase().includes('error')) {
     return NaN;
   }
-  const num = Number(str.replace(/,/g, '.'));
+  if (str.indexOf(',') > -1 && str.indexOf('.') > -1) {
+    if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
+      str = str.replace(/\./g, '').replace(',', '.');
+    } else {
+      str = str.replace(/,/g, '');
+    }
+  } else if (str.indexOf(',') > -1) {
+    const parts = str.split(',');
+    if (parts.length > 2 || (parts[1] && parts[1].length === 3)) {
+      str = str.replace(/,/g, '');
+    } else {
+      str = str.replace(',', '.');
+    }
+  }
+  const num = Number(str);
   return isFinite(num) ? num : NaN;
 }
 
@@ -354,7 +383,10 @@ function getValasRate(email, currencyCode) {
 }
 
 function updateValasUnits(email, valasSimbol, deltaUnits) {
-  const sym = valasSimbol.toString().trim().toUpperCase();
+  const sym = valasSimbol.toString().trim().toUpperCase().replace(/[^A-Z]/g, '');
+  if (!/^[A-Z]{3,5}$/.test(sym)) {
+    throw new Error('Kode mata uang valas tidak valid.');
+  }
   const sheetPorto = getOrCreateSheet('M_Portofolio');
   const dataPorto = sheetPorto.getDataRange().getValues();
   const targetEmail = email.toLowerCase();
@@ -479,6 +511,9 @@ function addTransaction(payload) {
   if (tipeFinal === 'INFLOW' || tipeFinal === 'OUTFLOW') {
     if (akunStr.startsWith("VALAS_")) {
       const valasSimbol = akunStr.replace("VALAS_", "").trim().toUpperCase();
+      if (!/^[A-Z]{3,5}$/.test(valasSimbol)) {
+        return { status: 'error', message: 'Kode valuta asing tidak valid.' };
+      }
       const valasRate = getValasRate(payload.email, valasSimbol);
       const amountInValas = jumlahFinal / valasRate;
       if (tipeFinal === 'OUTFLOW') {
@@ -509,27 +544,29 @@ function addTransaction(payload) {
       const idxAkun = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
       const idxSaldoReal = getColumnIndex(headers, 'Saldo_Realtime', 'Saldo Realtime');
 
-      if (idxEmail !== -1 && idxAkun !== -1 && idxSaldoReal !== -1) {
-        let accRow = -1;
-        let saldoLama = 0;
-        for (let i = 1; i < dataAkun.length; i++) {
-          if (
-            dataAkun[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
-            dataAkun[i][idxAkun].toString().trim() === akunStr
-          ) {
-            accRow = i + 1;
-            saldoLama = Number(dataAkun[i][idxSaldoReal]) || 0;
-            break;
-          }
-        }
-        if (accRow !== -1) {
-          if (tipeFinal === 'OUTFLOW' && saldoLama < jumlahFinal) {
-            return { status: 'error', message: 'Saldo rekening tidak mencukupi.' };
-          }
-          const newBalance = (tipeFinal === 'INFLOW') ? saldoLama + jumlahFinal : saldoLama - jumlahFinal;
-          sheetAkun.getRange(accRow, idxSaldoReal + 1).setValue(newBalance);
+      if (idxEmail === -1 || idxAkun === -1 || idxSaldoReal === -1) {
+        return { status: 'error', message: 'Struktur tabel M_Akun tidak valid.' };
+      }
+      let accRow = -1;
+      let saldoLama = 0;
+      for (let i = 1; i < dataAkun.length; i++) {
+        if (
+          dataAkun[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+          dataAkun[i][idxAkun].toString().trim() === akunStr
+        ) {
+          accRow = i + 1;
+          saldoLama = Number(dataAkun[i][idxSaldoReal]) || 0;
+          break;
         }
       }
+      if (accRow === -1) {
+        return { status: 'error', message: 'Rekening tidak ditemukan.' };
+      }
+      if (tipeFinal === 'OUTFLOW' && saldoLama < jumlahFinal) {
+        return { status: 'error', message: 'Saldo rekening tidak mencukupi.' };
+      }
+      const newBalance = (tipeFinal === 'INFLOW') ? saldoLama + jumlahFinal : saldoLama - jumlahFinal;
+      sheetAkun.getRange(accRow, idxSaldoReal + 1).setValue(newBalance);
     }
   }
 
@@ -572,6 +609,107 @@ function addTransaction(payload) {
   return { status: 'success', trxId: idTrx };
 }
 
+function addBatchTransactions(payload) {
+  const items = Array.isArray(payload.transactions) ? payload.transactions : [];
+  if (items.length === 0) {
+    return { status: 'error', message: 'Daftar transaksi batch kosong.' };
+  }
+
+  const sheetAkun = getOrCreateSheet('M_Akun');
+  const dataAkun = sheetAkun.getDataRange().getValues();
+  const headers = dataAkun[0];
+  const idxEmail = getColumnIndex(headers, 'Email');
+  const idxAkun = getColumnIndex(headers, 'Nama_Akun', 'Nama Akun');
+  const idxSaldoReal = getColumnIndex(headers, 'Saldo_Realtime', 'Saldo Realtime');
+
+  const netDeltaByAcc = {};
+  const netDeltaByValas = {};
+
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k];
+    const tipeFinal = (it.tipe || '').toString().trim().toUpperCase();
+    const jumlahFinal = Math.round(Number(it.jumlah) || 0);
+    const akunStr = (it.akun || '').toString().trim();
+
+    if (['INFLOW', 'OUTFLOW', 'NEUTRAL'].indexOf(tipeFinal) === -1 || jumlahFinal <= 0) {
+      return { status: 'error', message: 'Parameter transaksi batch tidak valid.' };
+    }
+    if (tipeFinal === 'NEUTRAL') continue;
+
+    if (akunStr.startsWith('VALAS_')) {
+      const sym = akunStr.replace('VALAS_', '').trim().toUpperCase();
+      if (!/^[A-Z]{3,5}$/.test(sym)) {
+        return { status: 'error', message: 'Kode valuta asing tidak valid.' };
+      }
+      netDeltaByValas[sym] = (netDeltaByValas[sym] || 0) + (tipeFinal === 'INFLOW' ? jumlahFinal : -jumlahFinal);
+    } else {
+      netDeltaByAcc[akunStr] = (netDeltaByAcc[akunStr] || 0) + (tipeFinal === 'INFLOW' ? jumlahFinal : -jumlahFinal);
+    }
+  }
+
+  // Validasi saldo semua akun sebelum menulis apa pun
+  for (const accName in netDeltaByAcc) {
+    let found = false;
+    let saldoLama = 0;
+    for (let i = 1; i < dataAkun.length; i++) {
+      if (
+        dataAkun[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+        dataAkun[i][idxAkun].toString().trim() === accName
+      ) {
+        found = true;
+        saldoLama = Number(dataAkun[i][idxSaldoReal]) || 0;
+        break;
+      }
+    }
+    if (!found) {
+      return { status: 'error', message: 'Rekening ' + accName + ' tidak ditemukan.' };
+    }
+    if (saldoLama + netDeltaByAcc[accName] < 0) {
+      return { status: 'error', message: 'Saldo rekening ' + accName + ' tidak mencukupi.' };
+    }
+  }
+
+  for (const sym in netDeltaByValas) {
+    if (netDeltaByValas[sym] < 0) {
+      const rate = getValasRate(payload.email, sym);
+      const sheetPorto = getOrCreateSheet('M_Portofolio');
+      const dataPorto = sheetPorto.getDataRange().getValues();
+      let totalUnits = 0;
+      for (let i = 1; i < dataPorto.length; i++) {
+        if (
+          dataPorto[i][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+          dataPorto[i][2].toString().trim().toUpperCase() === sym &&
+          dataPorto[i][6].toString().trim() === 'Valuta Asing'
+        ) {
+          totalUnits += Number(dataPorto[i][3]) || 0;
+        }
+      }
+      if ((totalUnits * rate) + 1 < Math.abs(netDeltaByValas[sym])) {
+        return { status: 'error', message: 'Saldo ' + sym + ' tidak mencukupi.' };
+      }
+    }
+  }
+
+  // Semua validasi lolos: eksekusi semua transaksi
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k];
+    const res = addTransaction({
+      email: payload.email,
+      tipe: it.tipe,
+      akun: it.akun,
+      jumlah: it.jumlah,
+      kategori: it.kategori,
+      keterangan: it.keterangan,
+      tanggal: it.tanggal,
+      itemsDetail: it.itemsDetail,
+      refId: it.refId
+    });
+    if (res.status !== 'success') return res;
+  }
+
+  return { status: 'success' };
+}
+
 function deleteTransaction(payload) {
   const idTrx = (payload.idTrx || '').toString().trim();
   if (!idTrx) {
@@ -586,11 +724,10 @@ function deleteTransaction(payload) {
   const idxTipe = getColumnIndex(headers, 'Tipe');
   const idxAkun = getColumnIndex(headers, 'Akun', 'Nama_Akun');
   const idxJumlah = getColumnIndex(headers, 'Jumlah');
+  const idxRefId = getColumnIndex(headers, 'Ref_ID', 'Ref ID');
 
   let targetRow = -1;
-  let tipe = '';
-  let akunStr = '';
-  let jumlah = 0;
+  let targetRefId = '';
 
   for (let i = 1; i < data.length; i++) {
     if (
@@ -598,9 +735,7 @@ function deleteTransaction(payload) {
       data[i][idxId].toString().trim() === idTrx
     ) {
       targetRow = i + 1;
-      tipe = (data[i][idxTipe] || '').toString().trim().toUpperCase();
-      akunStr = (data[i][idxAkun] || '').toString().trim();
-      jumlah = Math.round(Number(data[i][idxJumlah]) || 0);
+      targetRefId = idxRefId !== -1 ? (data[i][idxRefId] || '').toString().trim() : '';
       break;
     }
   }
@@ -609,53 +744,86 @@ function deleteTransaction(payload) {
     return { status: 'error', message: 'Transaksi tidak ditemukan.' };
   }
 
-  // Pulihkan saldo akun jika INFLOW atau OUTFLOW
-  if ((tipe === 'INFLOW' || tipe === 'OUTFLOW') && jumlah > 0 && akunStr && akunStr !== '-') {
-    if (akunStr.startsWith('VALAS_')) {
-      const valasSimbol = akunStr.replace('VALAS_', '').trim().toUpperCase();
-      const valasRate = getValasRate(payload.email, valasSimbol);
-      const amountInValas = jumlah / valasRate;
-      const reverseDelta = (tipe === 'INFLOW') ? -amountInValas : amountInValas;
-      updateValasUnits(payload.email, valasSimbol, reverseDelta);
-    } else {
-      const sheetAkun = getOrCreateSheet('M_Akun');
-      const dataAkun = sheetAkun.getDataRange().getValues();
-      const accHeaders = dataAkun[0];
-      const aIdxEmail = getColumnIndex(accHeaders, 'Email');
-      const aIdxAkun = getColumnIndex(accHeaders, 'Nama_Akun', 'Nama Akun');
-      const aIdxSaldo = getColumnIndex(accHeaders, 'Saldo_Realtime', 'Saldo Realtime');
+  // Jika transaksi bagian dari Transfer (Ref_ID TF-*), hapus semua sisi transfer agar saldo tetap konsisten
+  const rowsToDelete = [];
+  if (targetRefId && targetRefId.indexOf('TF-') === 0) {
+    for (let i = 1; i < data.length; i++) {
+      if (
+        data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+        (data[i][idxRefId] || '').toString().trim() === targetRefId
+      ) {
+        rowsToDelete.push({
+          rowIndex: i + 1,
+          trxId: (data[i][idxId] || '').toString().trim(),
+          tipe: (data[i][idxTipe] || '').toString().trim().toUpperCase(),
+          akunStr: (data[i][idxAkun] || '').toString().trim(),
+          jumlah: Math.round(Number(data[i][idxJumlah]) || 0)
+        });
+      }
+    }
+  } else {
+    const idx = targetRow - 1;
+    rowsToDelete.push({
+      rowIndex: targetRow,
+      trxId: idTrx,
+      tipe: (data[idx][idxTipe] || '').toString().trim().toUpperCase(),
+      akunStr: (data[idx][idxAkun] || '').toString().trim(),
+      jumlah: Math.round(Number(data[idx][idxJumlah]) || 0)
+    });
+  }
 
-      if (aIdxEmail !== -1 && aIdxAkun !== -1 && aIdxSaldo !== -1) {
+  const sheetAkun = getOrCreateSheet('M_Akun');
+  const dataAkun = sheetAkun.getDataRange().getValues();
+  const accHeaders = dataAkun[0];
+  const aIdxEmail = getColumnIndex(accHeaders, 'Email');
+  const aIdxAkun = getColumnIndex(accHeaders, 'Nama_Akun', 'Nama Akun');
+  const aIdxSaldo = getColumnIndex(accHeaders, 'Saldo_Realtime', 'Saldo Realtime');
+
+  rowsToDelete.forEach(function (item) {
+    if ((item.tipe === 'INFLOW' || item.tipe === 'OUTFLOW') && item.jumlah > 0 && item.akunStr && item.akunStr !== '-') {
+      if (item.akunStr.startsWith('VALAS_')) {
+        const valasSimbol = item.akunStr.replace('VALAS_', '').trim().toUpperCase();
+        if (/^[A-Z]{3,5}$/.test(valasSimbol)) {
+          const valasRate = getValasRate(payload.email, valasSimbol);
+          const amountInValas = item.jumlah / valasRate;
+          const reverseDelta = (item.tipe === 'INFLOW') ? -amountInValas : amountInValas;
+          updateValasUnits(payload.email, valasSimbol, reverseDelta);
+        }
+      } else if (aIdxEmail !== -1 && aIdxAkun !== -1 && aIdxSaldo !== -1) {
         for (let i = 1; i < dataAkun.length; i++) {
           if (
             dataAkun[i][aIdxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
-            dataAkun[i][aIdxAkun].toString().trim() === akunStr
+            dataAkun[i][aIdxAkun].toString().trim() === item.akunStr
           ) {
             const saldoLama = Number(dataAkun[i][aIdxSaldo]) || 0;
-            const restored = (tipe === 'INFLOW') ? (saldoLama - jumlah) : (saldoLama + jumlah);
+            const restored = (item.tipe === 'INFLOW') ? (saldoLama - item.jumlah) : (saldoLama + item.jumlah);
+            dataAkun[i][aIdxSaldo] = restored;
             sheetAkun.getRange(i + 1, aIdxSaldo + 1).setValue(restored);
             break;
           }
         }
       }
     }
-  }
+  });
 
   // Hapus detail item terkait (jika ada)
+  const trxIdsToDelete = rowsToDelete.map(function (r) { return r.trxId; });
   const sheetDetail = getSS().getSheetByName('T_Transaksi_Detail');
   if (sheetDetail) {
     const detData = sheetDetail.getDataRange().getValues();
     for (let j = detData.length - 1; j >= 1; j--) {
       if (
         detData[j][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
-        detData[j][1].toString().trim() === idTrx
+        trxIdsToDelete.indexOf(detData[j][1].toString().trim()) !== -1
       ) {
         sheetDetail.deleteRow(j + 1);
       }
     }
   }
 
-  sheetTrx.deleteRow(targetRow);
+  rowsToDelete.sort(function (a, b) { return b.rowIndex - a.rowIndex; }).forEach(function (item) {
+    sheetTrx.deleteRow(item.rowIndex);
+  });
   return { status: 'success' };
 }
 
@@ -668,7 +836,7 @@ function transferFunds(payload) {
   const tgl = sanitizeDateOrText(payload.tanggal);
   const refId = generateId("TF");
 
-  if (amount <= 0 || !fromAcc || !toAcc || fromAcc === toAcc) {
+  if (amount <= 0 || admin < 0 || !fromAcc || !toAcc || fromAcc === toAcc) {
     return { status: 'error', message: 'Parameter transfer tidak valid.' };
   }
 
@@ -775,14 +943,21 @@ function transferFunds(payload) {
 // ============================================================================
 
 function addRecurring(payload) {
+  const nama = (payload.nama || '').toString().trim();
+  const nominal = Math.round(Number(payload.nominal) || 0);
+  const tglTagihan = parseInt(payload.tgl_tagihan, 10);
+  const akun = (payload.akun || '').toString().trim();
+  if (!nama || nominal <= 0 || isNaN(tglTagihan) || tglTagihan < 1 || tglTagihan > 31 || !akun) {
+    return { status: 'error', message: 'Parameter langganan tidak valid.' };
+  }
   getOrCreateSheet('M_Recurring').appendRow([
     payload.email,
     generateId("REC"),
-    sanitizeSheetText(payload.nama),
-    Math.round(Number(payload.nominal) || 0),
-    sanitizeSheetText(payload.frekuensi),
-    sanitizeSheetText(payload.tgl_tagihan),
-    sanitizeSheetText(payload.akun)
+    sanitizeSheetText(nama),
+    nominal,
+    sanitizeSheetText(payload.frekuensi || 'Bulanan'),
+    tglTagihan,
+    sanitizeSheetText(akun)
   ]);
   return { status: 'success' };
 }
@@ -811,8 +986,8 @@ function addAccount(payload) {
   const noRek = (payload.noRek || '').toString().trim();
   const saldo = Math.round(Number(payload.saldo) || 0);
 
-  if (!nama) {
-    return { status: 'error', message: 'Nama rekening wajib diisi.' };
+  if (!nama || saldo < 0) {
+    return { status: 'error', message: 'Nama rekening wajib diisi dan saldo tidak boleh negatif.' };
   }
 
   const sheet = getOrCreateSheet('M_Akun');
@@ -852,8 +1027,8 @@ function updateAccount(payload) {
   const noRek = (payload.noRek || '').toString().trim();
   const saldoBaru = Math.round(Number(payload.saldo) || 0);
 
-  if (!nama) {
-    return { status: 'error', message: 'Nama rekening wajib diisi.' };
+  if (!nama || saldoBaru < 0) {
+    return { status: 'error', message: 'Nama rekening wajib diisi dan saldo tidak boleh negatif.' };
   }
 
   const sheet = getOrCreateSheet('M_Akun');
@@ -869,6 +1044,7 @@ function updateAccount(payload) {
 
   let targetRow = -1;
   let saldoLama = 0;
+  let currentAccName = oldNama;
 
   for (let i = 1; i < data.length; i++) {
     if (data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase()) {
@@ -876,6 +1052,7 @@ function updateAccount(payload) {
       const rowNama = idxNama !== -1 ? (data[i][idxNama] || '').toString().trim() : '';
       if ((idAkun && rowId === idAkun) || (oldNama && rowNama.toLowerCase() === oldNama.toLowerCase())) {
         targetRow = i + 1;
+        currentAccName = rowNama;
         saldoLama = idxSaldoReal !== -1 ? (Number(data[i][idxSaldoReal]) || 0) : 0;
         break;
       }
@@ -886,11 +1063,57 @@ function updateAccount(payload) {
     return { status: 'error', message: 'Rekening tidak ditemukan.' };
   }
 
+  for (let i = 1; i < data.length; i++) {
+    if ((i + 1) !== targetRow && data[i][idxEmail].toString().trim().toLowerCase() === payload.email.toLowerCase()) {
+      const rowNama = idxNama !== -1 ? (data[i][idxNama] || '').toString().trim().toLowerCase() : '';
+      if (rowNama === nama.toLowerCase()) {
+        return { status: 'error', message: 'Rekening dengan nama tersebut sudah ada.' };
+      }
+    }
+  }
+
   if (idxNama !== -1) sheet.getRange(targetRow, idxNama + 1).setValue(sanitizeSheetText(nama));
   if (idxTipe !== -1) sheet.getRange(targetRow, idxTipe + 1).setValue(sanitizeSheetText(tipe));
   if (idxHolder !== -1) sheet.getRange(targetRow, idxHolder + 1).setValue(sanitizeSheetText(atasNama));
   if (idxNoRek !== -1) sheet.getRange(targetRow, idxNoRek + 1).setValue(sanitizeSheetText(noRek));
   if (idxSaldoReal !== -1) sheet.getRange(targetRow, idxSaldoReal + 1).setValue(saldoBaru);
+
+  if (currentAccName && currentAccName !== nama) {
+    const sheetTrx = getSS().getSheetByName('T_Transaksi');
+    if (sheetTrx) {
+      const trxData = sheetTrx.getDataRange().getValues();
+      const tHeaders = trxData[0];
+      const tEmail = getColumnIndex(tHeaders, 'Email');
+      const tAkun = getColumnIndex(tHeaders, 'Akun', 'Nama_Akun');
+      if (tEmail !== -1 && tAkun !== -1) {
+        for (let t = 1; t < trxData.length; t++) {
+          if (
+            trxData[t][tEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+            trxData[t][tAkun].toString().trim() === currentAccName
+          ) {
+            sheetTrx.getRange(t + 1, tAkun + 1).setValue(sanitizeSheetText(nama));
+          }
+        }
+      }
+    }
+    const sheetRec = getSS().getSheetByName('M_Recurring');
+    if (sheetRec) {
+      const recData = sheetRec.getDataRange().getValues();
+      const rHeaders = recData[0];
+      const rEmail = getColumnIndex(rHeaders, 'Email');
+      const rAkun = getColumnIndex(rHeaders, 'Akun_Sumber', 'Akun');
+      if (rEmail !== -1 && rAkun !== -1) {
+        for (let r = 1; r < recData.length; r++) {
+          if (
+            recData[r][rEmail].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+            recData[r][rAkun].toString().trim() === currentAccName
+          ) {
+            sheetRec.getRange(r + 1, rAkun + 1).setValue(sanitizeSheetText(nama));
+          }
+        }
+      }
+    }
+  }
 
   const delta = saldoBaru - saldoLama;
   if (payload.recordAdjustment && delta !== 0) {
@@ -941,13 +1164,27 @@ function deleteAccount(payload) {
 }
 
 function addWallet(payload) {
+  const nama = (payload.nama || '').toString().trim();
   const initialSaldo = Math.round(Number(payload.saldo) || 0);
-  getOrCreateSheet('M_Akun').appendRow([
+  if (!nama || initialSaldo < 0) {
+    return { status: 'error', message: 'Nama dompet wajib diisi dan saldo tidak boleh negatif.' };
+  }
+  const sheet = getOrCreateSheet('M_Akun');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (
+      data[i][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+      data[i][2].toString().trim().toLowerCase() === nama.toLowerCase()
+    ) {
+      return { status: 'error', message: 'Dompet dengan nama tersebut sudah ada.' };
+    }
+  }
+  sheet.appendRow([
     payload.email,
     generateId("ACC"),
-    sanitizeSheetText(payload.nama),
+    sanitizeSheetText(nama),
     'Wallet Investasi',
-    sanitizeSheetText(payload.nama),
+    sanitizeSheetText(nama),
     '',
     initialSaldo,
     initialSaldo
@@ -978,11 +1215,16 @@ function deleteWallet(payload) {
 }
 
 function addGoal(payload) {
+  const nama = (payload.nama || '').toString().trim();
+  const target = Math.round(Number(payload.target) || 0);
+  if (!nama || target <= 0) {
+    return { status: 'error', message: 'Nama target dan nominal > 0 wajib diisi.' };
+  }
   getOrCreateSheet('M_Goals').appendRow([
     payload.email,
     generateId("GOAL"),
-    sanitizeSheetText(payload.nama),
-    Math.round(Number(payload.target) || 0),
+    sanitizeSheetText(nama),
+    target,
     0,
     '',
     'ACTIVE'
@@ -1012,12 +1254,7 @@ function manageGoalFunds(payload) {
         if (nominal > currentTerkumpul) {
           return { status: 'error', message: 'Nominal tarik melebihi dana target yang terkumpul.' };
         }
-        const sisaGoal = Math.max(0, currentTerkumpul - nominal);
-        sheetGoal.getRange(i + 1, 5).setValue(sisaGoal);
-        if (payload.isAchieved) {
-          sheetGoal.getRange(i + 1, 7).setValue('COMPLETED');
-        }
-        return addTransaction({
+        const trxRes = addTransaction({
           email: payload.email,
           tipe: 'INFLOW',
           akun: payload.akun,
@@ -1025,6 +1262,15 @@ function manageGoalFunds(payload) {
           jumlah: nominal,
           keterangan: 'Pencairan: ' + targetGoal
         });
+        if (trxRes.status !== 'success') {
+          return trxRes;
+        }
+        const sisaGoal = Math.max(0, currentTerkumpul - nominal);
+        sheetGoal.getRange(i + 1, 5).setValue(sisaGoal);
+        if (payload.isAchieved) {
+          sheetGoal.getRange(i + 1, 7).setValue('COMPLETED');
+        }
+        return trxRes;
       } else if (payload.tipeAksi === 'add') {
         const trxRes = addTransaction({
           email: payload.email,
@@ -1132,13 +1378,10 @@ function payDebt(payload) {
       const newSisa = Math.max(0, currentSisa - nominalBayar);
       const status = (newSisa <= 0) ? 'COMPLETED' : 'ACTIVE';
 
-      sheetDebt.getRange(i + 1, 6).setValue(newSisa);
-      sheetDebt.getRange(i + 1, 7).setValue(status);
-
       const trxTipe = (tipe === 'UTANG') ? 'OUTFLOW' : 'INFLOW';
       const ketMsg = (tipe === 'UTANG') ? 'Bayar hutang: ' + kontak : 'Terima piutang: ' + kontak;
 
-      return addTransaction({
+      const trxRes = addTransaction({
         email: payload.email,
         tipe: trxTipe,
         akun: payload.akun,
@@ -1147,6 +1390,13 @@ function payDebt(payload) {
         keterangan: ketMsg,
         refId: idDebt
       });
+      if (trxRes.status !== 'success') {
+        return trxRes;
+      }
+
+      sheetDebt.getRange(i + 1, 6).setValue(newSisa);
+      sheetDebt.getRange(i + 1, 7).setValue(status);
+      return trxRes;
     }
   }
   return { status: 'error', message: 'Data hutang/piutang tidak ditemukan.' };
@@ -1169,13 +1419,13 @@ function buyAsset(payload) {
     return { status: 'error', message: 'Detail pembelian aset tidak valid.' };
   }
 
-  let totalHargaIDR = Number(payload.totalHarga) || (jumlah * harga);
+  let totalHargaIDR = jumlah * harga;
   let keteranganStr = 'Beli Aset: ' + pureSimbol;
 
   if (mataUang !== 'IDR') {
     const valasRate = getValasRate(payload.email, mataUang);
-    totalHargaIDR = (Number(payload.totalHarga) || (jumlah * harga)) * valasRate;
-    keteranganStr += ' (' + (Number(payload.totalHarga) || (jumlah * harga)) + ' ' + mataUang + ')';
+    totalHargaIDR = (jumlah * harga) * valasRate;
+    keteranganStr += ' (' + (jumlah * harga) + ' ' + mataUang + ')';
   }
 
   // Potong saldo terlebih dahulu; jika saldo kurang, batalkan pencatatan aset
@@ -1259,6 +1509,37 @@ function sellAsset(payload) {
     return { status: 'error', message: 'Jumlah unit aset tidak mencukupi untuk dijual.' };
   }
 
+  const jumlahJualInput = remainingToSell;
+  const hargaJualInput = Number(payload.hargaJual);
+  let totalDapatIDR = (isFinite(hargaJualInput) && hargaJualInput > 0)
+    ? Math.round(jumlahJualInput * hargaJualInput)
+    : Math.round(Number(payload.totalDapat) || 0);
+
+  if (totalDapatIDR <= 0) {
+    return { status: 'error', message: 'Nominal hasil penjualan aset harus lebih dari 0.' };
+  }
+
+  let keteranganStr = 'Jual Aset: ' + (targetSimbol || payload.simbol);
+
+  if (assetCurrency !== 'IDR') {
+    const valasRate = getValasRate(payload.email, assetCurrency);
+    keteranganStr += ' (' + totalDapatIDR + ' ' + assetCurrency + ')';
+    totalDapatIDR = totalDapatIDR * valasRate;
+  }
+
+  // Catat & validasi transaksi masuk terlebih dahulu sebelum memotong lot di portofolio
+  const trxRes = addTransaction({
+    email: payload.email,
+    tipe: 'INFLOW',
+    akun: payload.akunTujuan,
+    kategori: 'Tabungan & Investasi',
+    jumlah: totalDapatIDR,
+    keterangan: keteranganStr
+  });
+  if (trxRes.status !== 'success') {
+    return trxRes;
+  }
+
   lots.sort(function (a, b) {
     if (a.isPrimary && !b.isPrimary) return -1;
     if (!a.isPrimary && b.isPrimary) return 1;
@@ -1283,23 +1564,7 @@ function sellAsset(payload) {
     sheetPorto.deleteRow(rowIdx);
   });
 
-  let totalDapatIDR = Number(payload.totalDapat) || 0;
-  let keteranganStr = 'Jual Aset: ' + (targetSimbol || payload.simbol);
-
-  if (assetCurrency !== 'IDR') {
-    const valasRate = getValasRate(payload.email, assetCurrency);
-    keteranganStr += ' (' + totalDapatIDR + ' ' + assetCurrency + ')';
-    totalDapatIDR = totalDapatIDR * valasRate;
-  }
-
-  return addTransaction({
-    email: payload.email,
-    tipe: 'INFLOW',
-    akun: payload.akunTujuan,
-    kategori: 'Tabungan & Investasi',
-    jumlah: totalDapatIDR,
-    keterangan: keteranganStr
-  });
+  return trxRes;
 }
 
 // ============================================================================
@@ -1307,8 +1572,11 @@ function sellAsset(payload) {
 // ============================================================================
 
 function processReceiptWithGemini(base64ImageFull) {
-  if (!base64ImageFull) {
+  if (!base64ImageFull || typeof base64ImageFull !== 'string') {
     return { status: 'error', message: 'Gambar kosong.' };
+  }
+  if (base64ImageFull.length > 7000000) {
+    return { status: 'error', message: 'Ukuran gambar terlalu besar (maksimal 5MB).' };
   }
 
   const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
@@ -1316,9 +1584,17 @@ function processReceiptWithGemini(base64ImageFull) {
     return { status: 'error', message: 'Sistem gagal memuat Gemini API Key. Periksa Script Properties.' };
   }
 
-  const base64Data = base64ImageFull.indexOf(',') > -1
-    ? base64ImageFull.split(',')[1]
-    : base64ImageFull;
+  let mimeType = 'image/jpeg';
+  let base64Data = base64ImageFull;
+  const commaIdx = base64ImageFull.indexOf(',');
+  if (commaIdx > -1) {
+    const header = base64ImageFull.substring(0, commaIdx);
+    const mimeMatch = header.match(/^data:(image\/(?:jpeg|png|webp));base64$/i);
+    if (mimeMatch) {
+      mimeType = mimeMatch[1].toLowerCase();
+    }
+    base64Data = base64ImageFull.substring(commaIdx + 1);
+  }
 
   const promptText = [
     'Analyze this receipt and extract transaction details.',
@@ -1345,7 +1621,7 @@ function processReceiptWithGemini(base64ImageFull) {
       {
         "parts": [
           { "text": promptText },
-          { "inline_data": { "mime_type": "image/jpeg", "data": base64Data } }
+          { "inline_data": { "mime_type": mimeType, "data": base64Data } }
         ]
       }
     ],
@@ -1388,7 +1664,14 @@ function processReceiptWithGemini(base64ImageFull) {
 
       const aiText = resultJson.candidates[0].content.parts[0].text;
       const cleanedText = aiText.replace(/```json/gi, "").replace(/```/g, "").trim();
-      return { status: 'success', data: JSON.parse(cleanedText) };
+      const parsed = JSON.parse(cleanedText);
+      if (!parsed || typeof parsed !== 'object') {
+        lastError = 'Format respons AI tidak valid.';
+        continue;
+      }
+      parsed.total = Math.max(0, Math.round(Number(parsed.total) || 0));
+      parsed.items = Array.isArray(parsed.items) ? parsed.items : [];
+      return { status: 'success', data: parsed };
     } catch (error) {
       lastError = error.toString();
     }
