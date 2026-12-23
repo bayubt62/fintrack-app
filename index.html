@@ -142,6 +142,35 @@
     .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
     .custom-scrollbar::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 4px; }
     .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #252E29; }
+
+    @keyframes skeletonShimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .skeleton-line {
+      background: linear-gradient(90deg, rgba(255,255,255,0.08) 25%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0.08) 75%);
+      background-size: 200% 100%;
+      animation: skeletonShimmer 1.3s infinite linear;
+      border-radius: 10px;
+    }
+    .skeleton-line-light {
+      background: linear-gradient(90deg, rgba(15,81,50,0.07) 25%, rgba(15,81,50,0.16) 50%, rgba(15,81,50,0.07) 75%);
+      background-size: 200% 100%;
+      animation: skeletonShimmer 1.3s infinite linear;
+      border-radius: 10px;
+    }
+    html.dark .skeleton-line-light {
+      background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(255,255,255,0.15) 50%, rgba(255,255,255,0.06) 75%);
+      background-size: 200% 100%;
+    }
+    @keyframes cascadeIn {
+      0% { opacity: 0; transform: translateY(14px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .stagger-cascade {
+      opacity: 0;
+      animation: cascadeIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
   </style>
 </head>
 <body class="bg-[#FAF8F5] dark:bg-[#070908] min-h-screen w-full relative text-[#141A17] dark:text-[#E8ECE9] transition-colors duration-300 overflow-x-clip">
@@ -304,14 +333,9 @@
           <option value="AUD">AUD</option>
         </select>
 
-        <button type="button" onclick="toggleTheme()" title="Theme" class="w-8 h-8 rounded-full bg-white dark:bg-[#111613] border border-stone-200/80 dark:border-stone-800 flex items-center justify-center text-stone-600 dark:text-emerald-300 transition shadow-sm active:scale-95">
+        <button type="button" id="btn-theme-toggle" onclick="toggleTheme()" title="Theme" class="hidden lg:flex w-8 h-8 rounded-full bg-white dark:bg-[#111613] border border-stone-200/80 dark:border-stone-800 items-center justify-center text-stone-600 dark:text-emerald-300 transition shadow-sm active:scale-95">
           <svg id="theme-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"></svg>
         </button>
-
-        <div onclick="toggleLanguage()" class="h-8 flex items-center bg-white dark:bg-[#111613] rounded-full p-0.5 text-[9px] font-bold border border-stone-200/80 dark:border-stone-800 shadow-sm cursor-pointer active:scale-95 transition-transform duration-200">
-          <div id="lang-btn-id" class="px-2 py-1 rounded-full bg-[#0F5132] text-white dark:bg-emerald-500 dark:text-[#070908] shadow-sm transition-all duration-200 leading-none">ID</div>
-          <div id="lang-btn-en" class="px-2 py-1 rounded-full text-stone-400 dark:text-stone-500 transition-all duration-200 leading-none">EN</div>
-        </div>
 
         <button type="button" onclick="openModal('modal-settings')" title="Settings" class="w-8 h-8 rounded-full bg-white dark:bg-[#111613] border border-stone-200/80 dark:border-stone-800 flex items-center justify-center text-stone-500 hover:text-[#0F5132] dark:text-stone-400 dark:hover:text-emerald-300 transition shadow-sm active:scale-95">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>

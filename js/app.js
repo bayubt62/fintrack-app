@@ -261,9 +261,18 @@
   /* --------------------------------------------------------------------------
    * 3. RUNTIME STATE
    * -------------------------------------------------------------------------- */
-  let currentLang = localStorage.getItem(LANG_KEY) || 'id';
+  function detectDeviceLanguage() {
+    const langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+    const primary = (langs[0] || 'en').toString().toLowerCase();
+    return primary.startsWith('id') ? 'id' : 'en';
+  }
+
+  let currentLang = detectDeviceLanguage();
   let currentCurrency = localStorage.getItem(CURRENCY_KEY) || 'IDR';
   let isPrivate = localStorage.getItem(PRIVACY_KEY) === 'true';
+  let isDataLoading = false;
+  let hasLoadedOnce = false;
+  let shouldCascadeReveal = false;
 
   let sessionEmail = null;
   let sessionName = null;
@@ -561,15 +570,33 @@
   /* --------------------------------------------------------------------------
    * 5. THEME, LANGUAGE, CURRENCY & PRIVACY
    * -------------------------------------------------------------------------- */
-  function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY);
+  function applyDeviceOrDesktopTheme() {
+    const isDesktop = window.matchMedia && window.matchMedia('(min-width: 1024px)').matches;
+    const saved = isDesktop ? localStorage.getItem(THEME_KEY) : null;
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     const isDark = saved ? saved === 'dark' : prefersDark;
     document.documentElement.classList.toggle('dark', isDark);
     updateThemeIcon(isDark);
   }
 
+  function initTheme() {
+    applyDeviceOrDesktopTheme();
+    if (window.matchMedia) {
+      const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+      const desktopMq = window.matchMedia('(min-width: 1024px)');
+      const onChange = () => {
+        applyDeviceOrDesktopTheme();
+        if (activePage === 'portfolio') renderPortfolioScreen(true);
+        if (activePage === 'history') renderHistoryScreen(true);
+      };
+      if (darkMq.addEventListener) darkMq.addEventListener('change', onChange);
+      if (desktopMq.addEventListener) desktopMq.addEventListener('change', onChange);
+    }
+  }
+
   function toggleTheme() {
+    const isDesktop = window.matchMedia && window.matchMedia('(min-width: 1024px)').matches;
+    if (!isDesktop) return;
     const isDark = !document.documentElement.classList.contains('dark');
     document.documentElement.classList.toggle('dark', isDark);
     localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
@@ -774,8 +801,11 @@
         updateUserHeaderDisplay();
         document.getElementById('login-page').classList.add('hidden-page');
         document.getElementById('app-wrapper').classList.remove('hidden-page');
+        isDataLoading = true;
+        hasLoadedOnce = false;
+        showLoading(false);
         await showPage('dashboard');
-        await fetchAllData();
+        await fetchAllData({ silentOverlay: true });
       } else {
         showToast(result.message || (currentLang === 'id' ? 'Login gagal.' : 'Login failed.'), 'error');
       }
@@ -833,9 +863,11 @@
     }
   }
 
-  async function fetchAllData() {
+  async function fetchAllData(opts = {}) {
     if (!sessionEmail || !sessionToken) return;
-    showLoading(true);
+    const silentOverlay = Boolean(opts && opts.silentOverlay);
+    isDataLoading = true;
+    if (!silentOverlay) showLoading(true);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 16000);
 
@@ -856,7 +888,11 @@
       if (result.status === 'success' && result.data) {
         appData = result.data;
         sessionStorage.setItem(CACHE_KEY, JSON.stringify(appData));
+        if (!hasLoadedOnce) shouldCascadeReveal = true;
+        hasLoadedOnce = true;
+        isDataLoading = false;
         renderAllHTMLData();
+        shouldCascadeReveal = false;
       }
     } catch (e) {
       clearTimeout(timeoutId);
@@ -864,11 +900,16 @@
       const offlineData = sessionStorage.getItem(CACHE_KEY);
       if (offlineData) {
         appData = JSON.parse(offlineData);
+        hasLoadedOnce = true;
+        isDataLoading = false;
         showToast(currentLang === 'id' ? 'Mode Offline: Data sinkronisasi terakhir' : 'Offline Mode: Cached data', 'info');
         renderAllHTMLData();
+      } else {
+        isDataLoading = false;
       }
     } finally {
-      showLoading(false);
+      isDataLoading = false;
+      if (!silentOverlay) showLoading(false);
     }
   }
 
@@ -1147,6 +1188,27 @@
 
     // Render 3D Stacked Account Deck
     if (!stage) return;
+    if (isDataLoading && !hasLoadedOnce) {
+      stage.style.height = '182px';
+      stage.innerHTML = `
+        <div class="w-full h-[162px] rounded-[24px] p-5 bg-white/5 border border-white/10 flex flex-col justify-between">
+          <div class="flex justify-between items-start">
+            <div class="space-y-2">
+              <div class="h-4 w-24 skeleton-line"></div>
+              <div class="h-5 w-36 skeleton-line"></div>
+            </div>
+            <div class="w-7 h-7 rounded-full skeleton-line"></div>
+          </div>
+          <div class="space-y-2">
+            <div class="h-3 w-20 skeleton-line"></div>
+            <div class="h-6 w-40 skeleton-line"></div>
+          </div>
+        </div>`;
+      if (dotsEl) dotsEl.innerHTML = '';
+      if (counterEl) counterEl.textContent = '•••';
+      return;
+    }
+
     const regularAccounts = getRegularAccounts();
     if (regularAccounts.length === 0) {
       stage.style.height = '130px';
@@ -1233,6 +1295,12 @@
     }).join('');
 
     if (counterEl) counterEl.textContent = `${activeDeckIndex + 1}/${regularAccounts.length}`;
+    if (shouldCascadeReveal) {
+      stage.classList.remove('stagger-cascade');
+      void stage.offsetWidth;
+      stage.style.animationDelay = '140ms';
+      stage.classList.add('stagger-cascade');
+    }
     if (dotsEl) {
       dotsEl.innerHTML = regularAccounts.map((_, idx) => {
         const active = idx === activeDeckIndex;
@@ -2578,9 +2646,41 @@
     checkAndUpdateLevel();
   }
 
+  function applyCascade(el, delayMs) {
+    if (!el || !shouldCascadeReveal) return;
+    el.classList.remove('stagger-cascade');
+    void el.offsetWidth;
+    el.style.animationDelay = `${delayMs}ms`;
+    el.classList.add('stagger-cascade');
+  }
+
   function renderDashboard() {
     const balEl = document.getElementById('main-balance');
     if (!balEl) return;
+
+    const sumIncEl = document.getElementById('summary-income');
+    const sumExpEl = document.getElementById('summary-expense');
+    const netBadge = document.getElementById('dash-net-badge');
+    const debtInEl = document.getElementById('debt-in');
+    const debtOutEl = document.getElementById('debt-out');
+    const debtListContainer = document.getElementById('debt-list');
+
+    if (isDataLoading && !hasLoadedOnce) {
+      balEl.innerHTML = '<span class="inline-block h-9 w-48 skeleton-line align-middle"></span>';
+      if (sumIncEl) sumIncEl.innerHTML = '<span class="inline-block h-4 w-20 skeleton-line-light align-middle"></span>';
+      if (sumExpEl) sumExpEl.innerHTML = '<span class="inline-block h-4 w-20 skeleton-line align-middle"></span>';
+      if (netBadge) netBadge.classList.add('hidden');
+      if (debtInEl) debtInEl.innerHTML = '<span class="inline-block h-4 w-16 skeleton-line align-middle"></span>';
+      if (debtOutEl) debtOutEl.innerHTML = '<span class="inline-block h-4 w-16 skeleton-line align-middle"></span>';
+      if (debtListContainer) {
+        debtListContainer.innerHTML = `
+          <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex justify-between items-center">
+            <div class="h-4 w-32 skeleton-line"></div>
+            <div class="h-4 w-20 skeleton-line"></div>
+          </div>`;
+      }
+      return;
+    }
 
     let totalBalance = 0;
     (appData.M_Akun || []).forEach(acc => {
@@ -2593,6 +2693,7 @@
     });
     balEl.setAttribute('data-value', totalBalance);
     balEl.innerText = isPrivate ? '••••••••' : toRp(totalBalance);
+    applyCascade(balEl, 0);
 
     let inc = 0, exp = 0;
     const currentMonth = new Date().getMonth();
@@ -2610,18 +2711,17 @@
       }
     });
 
-    const sumIncEl = document.getElementById('summary-income');
     if (sumIncEl) {
       sumIncEl.setAttribute('data-value', inc);
       sumIncEl.innerText = isPrivate ? '••••••••' : toRp(inc);
+      applyCascade(sumIncEl, 60);
     }
-    const sumExpEl = document.getElementById('summary-expense');
     if (sumExpEl) {
       sumExpEl.setAttribute('data-value', exp);
       sumExpEl.innerText = isPrivate ? '••••••••' : toRp(exp);
+      applyCascade(sumExpEl, 90);
     }
 
-    const netBadge = document.getElementById('dash-net-badge');
     if (netBadge) {
       const net = inc - exp;
       netBadge.classList.remove('hidden');
@@ -2634,7 +2734,6 @@
     renderDueAlerts();
 
     let dIn = 0, dOut = 0;
-    const debtListContainer = document.getElementById('debt-list');
     let debtHtml = '';
     const debtItems = [];
     (appData.M_Debt || []).forEach(d => {
@@ -2668,12 +2767,10 @@
       }
     });
 
-    const debtInEl = document.getElementById('debt-in');
     if (debtInEl) {
       debtInEl.setAttribute('data-value', dIn);
       debtInEl.innerText = isPrivate ? '••••••••' : toRp(dIn);
     }
-    const debtOutEl = document.getElementById('debt-out');
     if (debtOutEl) {
       debtOutEl.setAttribute('data-value', dOut);
       debtOutEl.innerText = isPrivate ? '••••••••' : toRp(dOut);
@@ -2690,12 +2787,20 @@
         });
       }
       debtListContainer.innerHTML = debtHtml === '' ? `<p class="text-center text-xs text-stone-400 py-3 bg-white/5 rounded-2xl border border-white/5">${t('no-data-period')}</p>` : debtHtml;
+      applyCascade(debtListContainer, 240);
     }
   }
 
   function renderGoals() {
     const containers = [document.getElementById('goals-list'), document.getElementById('porto-goals-list')].filter(Boolean);
     if (containers.length === 0) return;
+
+    if (isDataLoading && !hasLoadedOnce) {
+      containers.forEach(c => {
+        c.innerHTML = `<div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2.5"><div class="h-4 w-36 skeleton-line"></div><div class="h-2 w-full skeleton-line"></div></div>`;
+      });
+      return;
+    }
 
     const goals = (appData.M_Goals || []).filter(g => (getProp(g, 'Status') || 'ACTIVE').toString().toUpperCase() !== 'COMPLETED');
     containers.forEach(container => {
@@ -2746,12 +2851,21 @@
         });
       }
       container.innerHTML = html;
+      applyCascade(container, 300);
     });
   }
 
   function renderRecurring() {
     const container = document.getElementById('recurring-list');
     if (!container) return;
+    if (isDataLoading && !hasLoadedOnce) {
+      container.innerHTML = `
+        <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex justify-between items-center">
+          <div class="space-y-1.5"><div class="h-3.5 w-28 skeleton-line"></div><div class="h-2.5 w-20 skeleton-line"></div></div>
+          <div class="h-4 w-16 skeleton-line"></div>
+        </div>`;
+      return;
+    }
     const recs = appData.M_Recurring || [];
     if (recs.length === 0) {
       container.innerHTML = `<div class="p-5 rounded-2xl bg-white/5 border border-white/10 text-center"><p class="text-xs text-stone-400 italic">${t('no-rec')}</p></div>`;
@@ -2808,6 +2922,7 @@
       });
     }
     container.innerHTML = html;
+    applyCascade(container, 180);
   }
 
   function renderPortfolioScreen(drawChart = true) {
@@ -4200,10 +4315,16 @@
         e.preventDefault();
       }
     });
-    if (!localStorage.getItem(LANG_KEY)) localStorage.setItem(LANG_KEY, 'id');
-    currentLang = localStorage.getItem(LANG_KEY);
+    currentLang = detectDeviceLanguage();
     applyLanguage();
-    updateLanguageSwitchUI();
+    window.addEventListener('languagechange', () => {
+      const nextLang = detectDeviceLanguage();
+      if (nextLang !== currentLang) {
+        currentLang = nextLang;
+        applyLanguage();
+        if (sessionEmail) renderAllHTMLData();
+      }
+    });
 
     const currSel = document.getElementById('header-currency-select');
     if (currSel) currSel.value = currentCurrency;
@@ -4222,8 +4343,19 @@
       updateUserHeaderDisplay();
       document.getElementById('login-page').classList.add('hidden-page');
       document.getElementById('app-wrapper').classList.remove('hidden-page');
+      const cached = sessionStorage.getItem(CACHE_KEY);
+      if (cached) {
+        try {
+          appData = JSON.parse(cached);
+          hasLoadedOnce = true;
+        } catch (e) {}
+      }
+      if (!hasLoadedOnce) {
+        isDataLoading = true;
+      }
+      showLoading(false);
       await showPage('dashboard');
-      await fetchAllData();
+      await fetchAllData({ silentOverlay: true });
     } else {
       clearSessionAndRedirect();
       showLoading(false);
