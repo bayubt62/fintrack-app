@@ -15,6 +15,7 @@
     <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
       <button type="button" onclick="setHistoryFilter('month')" id="filter-month" class="px-4 py-2 text-xs font-bold rounded-full whitespace-nowrap bg-[#0F5132] dark:bg-emerald-500 text-white dark:text-[#070908] shadow-md shadow-emerald-950/15 transition hover:opacity-95" data-i18n="btn-month">This Month</button>
       <button type="button" onclick="setHistoryFilter('7days')" id="filter-7days" class="px-4 py-2 text-xs font-bold rounded-full whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 shadow-sm transition hover:bg-[#FAF8F5] dark:hover:bg-[#18201C]" data-i18n="btn-7days">Last 7 Days</button>
+      <button type="button" onclick="setHistoryFilter('all')" id="filter-all" class="px-4 py-2 text-xs font-bold rounded-full whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 shadow-sm transition hover:bg-[#FAF8F5] dark:hover:bg-[#18201C] lang-custom" data-id="Semua Waktu" data-en="All Time">Semua Waktu</button>
       <button type="button" onclick="setHistoryFilter('custom')" id="filter-custom" class="px-4 py-2 text-xs font-bold rounded-full whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 shadow-sm transition hover:bg-[#FAF8F5] dark:hover:bg-[#18201C]" data-i18n="btn-custom">Custom Date</button>
     </div>
 
@@ -81,6 +82,18 @@
     </div>
 
     <div id="history-category-list" class="space-y-1.5"></div>
+  </div>
+
+  <!-- Monthly Category Budgets -->
+  <div class="bg-white dark:bg-[#111613] p-5 rounded-[28px] shadow-sm border border-stone-200/70 dark:border-stone-800/80 space-y-3.5 transition-all duration-300">
+    <div class="flex justify-between items-center">
+      <div class="flex items-center gap-2">
+        <span class="w-1.5 h-4 rounded-full bg-[#0F5132] dark:bg-emerald-400"></span>
+        <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-700 dark:text-stone-200 lang-custom" data-id="Anggaran Bulanan" data-en="Monthly Budgets">Anggaran Bulanan</h3>
+      </div>
+      <button type="button" onclick="openBudgetModal()" class="text-[11px] font-bold px-3 py-1 rounded-full bg-[#EDF5F0] hover:bg-[#DFECE4] dark:bg-emerald-500/15 text-[#0F5132] dark:text-emerald-300 transition active:scale-95 lang-custom" data-id="+ Atur Budget" data-en="+ Set Budget">+ Atur Budget</button>
+    </div>
+    <div id="budget-list-container" class="space-y-2.5"></div>
   </div>
   </div>
 

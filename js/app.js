@@ -297,6 +297,7 @@
   let activeAccountDetail = null;
   let activeWalletNameForDetail = null;
   let activeDetailTrxId = null;
+  let activeDetailTrxObj = null;
 
   let currentCalMonth = new Date().getMonth();
   let currentCalYear = new Date().getFullYear();
@@ -849,6 +850,7 @@
         return false;
       }
       if (result.status === 'success') {
+        window._lastApiResult = result;
         return true;
       } else {
         showToast(result.message || (currentLang === 'id' ? 'Operasi gagal.' : 'Operation failed.'), 'error');
@@ -893,6 +895,7 @@
         isDataLoading = false;
         renderAllHTMLData();
         shouldCascadeReveal = false;
+        preloadPages();
       }
     } catch (e) {
       clearTimeout(timeoutId);
@@ -924,6 +927,21 @@
 /* --------------------------------------------------------------------------
    * 8. SPA ROUTER & NAVIGATION
    * -------------------------------------------------------------------------- */
+  function preloadPages() {
+    if (!window.pageCache) window.pageCache = {};
+    ['calendar', 'portfolio', 'history'].forEach(p => {
+      if (window.pageCache[p]) return;
+      fetch(`pages/${p}.html?v=3.2`)
+        .then(res => (res.ok ? res.text() : null))
+        .then(txt => {
+          if (txt && !txt.includes('Cannot GET') && !txt.includes('404 Not Found')) {
+            window.pageCache[p] = txt;
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
   let pageTransitionToken = 0;
   window.showPage = async function (pageId) {
     activePage = pageId;
@@ -1026,6 +1044,10 @@
     if (id === 'modal-trx') {
       const catSelect = document.getElementById('form-trx-category');
       if (catSelect && catSelect.parentElement) catSelect.parentElement.classList.remove('hidden');
+      const trxIdEl = document.getElementById('form-trx-id');
+      if (trxIdEl) trxIdEl.value = '';
+      const adminRow = document.getElementById('form-trx-admin-row');
+      if (adminRow) adminRow.classList.remove('hidden');
 
       document.getElementById('modal-trx-title').innerText = type === 'INFLOW' ? t('mod-trx-in') : t('mod-trx-out');
       document.getElementById('form-trx-tipe').value = type || 'OUTFLOW';
@@ -1073,6 +1095,8 @@
     if (el) el.classList.add('hidden-page', 'hidden');
 
     if (id === 'modal-trx') {
+      const trxIdEl = document.getElementById('form-trx-id');
+      if (trxIdEl) trxIdEl.value = '';
       document.getElementById('form-trx-amount').value = '';
       document.getElementById('form-trx-desc').value = '';
       if (document.getElementById('form-trx-admin')) document.getElementById('form-trx-admin').value = '';
@@ -1711,6 +1735,7 @@
     const btn = document.getElementById('form-trx-submit-btn');
     if (btn && btn.disabled) return;
 
+    const editId = (document.getElementById('form-trx-id')?.value || '').trim();
     const amount = extractNumber(document.getElementById('form-trx-amount').value);
     const account = document.getElementById('form-trx-account').value;
     const type = document.getElementById('form-trx-tipe').value;
@@ -1720,6 +1745,30 @@
     const combinedDateTime = `${document.getElementById('form-trx-date').value} ${document.getElementById('form-trx-time').value}`;
 
     if (amount <= 0 || !account || !category) return;
+
+    if (editId) {
+      setBtnState('form-trx-submit-btn', true);
+      try {
+        if (await apiPost({
+          action: 'updateTransaction',
+          idTrx: editId,
+          tipe: type,
+          akun: account,
+          jumlah: amount,
+          kategori: category,
+          keterangan: desc,
+          tanggal: combinedDateTime
+        })) {
+          await fetchAllData();
+          closeModal('modal-trx', true);
+          showToast(currentLang === 'id' ? 'Transaksi diperbarui' : 'Transaction updated', 'success');
+        }
+      } finally {
+        setBtnState('form-trx-submit-btn', false);
+        validateTrxForm();
+      }
+      return;
+    }
 
     if (type === 'OUTFLOW' && !account.startsWith('VALAS_')) {
       const accData = (appData.M_Akun || []).find(a => getProp(a, 'Nama_Akun', 'Nama Akun') === account);
@@ -2108,14 +2157,18 @@
 
     (appData.M_Recurring || []).forEach(r => {
       if (isRecurringPaidThisCycle(r)) return;
+      const idRec = getProp(r, 'ID_Recurring', 'ID', 'Id') || '';
       const nama = getProp(r, 'Nama') || '-';
       const nominal = extractNumber(getProp(r, 'Nominal'));
+      const akun = getProp(r, 'Akun_Sumber', 'Akun') || '';
       const dueDay = parseInt(getProp(r, 'Tgl_Tagihan'), 10) || 1;
       const diffDays = dueDay - currentDay;
       if (diffDays >= -3 && diffDays <= 5) {
         alerts.push({
+          idRec: idRec,
           nama: nama,
           nominal: nominal,
+          akun: akun,
           days: diffDays
         });
       }
@@ -2127,15 +2180,29 @@
     }
 
     banner.classList.remove('hidden');
-    itemsBox.innerHTML = alerts.map(a => {
+    itemsBox._dueAlerts = alerts;
+    if (itemsBox.dataset.clickBound !== 'true') {
+      itemsBox.dataset.clickBound = 'true';
+      itemsBox.addEventListener('click', function (e) {
+        const payBtn = e.target.closest('[data-due-pay-idx]');
+        if (!payBtn) return;
+        const item = (itemsBox._dueAlerts || [])[Number(payBtn.getAttribute('data-due-pay-idx'))];
+        if (item) window.payRecurring(item.nama, item.nominal, item.akun, item.idRec);
+      });
+    }
+    const payLabel = currentLang === 'id' ? 'Bayar' : 'Pay';
+    itemsBox.innerHTML = alerts.map((a, idx) => {
       const tag = a.days < 0
-        ? `<span class="text-red-600 dark:text-red-400 font-extrabold">Terlambat ${Math.abs(a.days)}h</span>`
+        ? `<span class="text-red-600 dark:text-red-400 font-extrabold">${currentLang === 'id' ? 'Terlambat' : 'Late'} ${Math.abs(a.days)}h</span>`
         : a.days === 0
-          ? `<span class="text-amber-700 dark:text-amber-300 font-extrabold">Hari Ini</span>`
+          ? `<span class="text-amber-700 dark:text-amber-300 font-extrabold">${currentLang === 'id' ? 'Hari Ini' : 'Today'}</span>`
           : `<span class="text-amber-700 dark:text-amber-300 font-bold">H-${a.days}</span>`;
       return `<div class="flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
         <span class="truncate font-medium">• ${escapeHtml(a.nama)} (<span class="privacy-mask" data-value="${a.nominal}">${isPrivate ? '••••••••' : toRp(a.nominal)}</span>)</span>
-        <span class="shrink-0">${tag}</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span>${tag}</span>
+          <button type="button" data-due-pay-idx="${idx}" class="px-2 py-0.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition">${payLabel}</button>
+        </div>
       </div>`;
     }).join('');
   }
@@ -2578,8 +2645,15 @@
       document.getElementById('form-sell-asset-jumlah').value = '';
       document.getElementById('form-sell-asset-harga').value = '';
       document.getElementById('form-sell-asset-admin').value = '';
+      const pnlVal = window._lastApiResult && typeof window._lastApiResult.realizedPnl === 'number'
+        ? window._lastApiResult.realizedPnl : null;
       await fetchAllData();
-      showToast(currentLang === 'id' ? `Aset ${simbol} terjual` : `${simbol} sold`, 'success');
+      if (pnlVal !== null) {
+        const pnlSign = pnlVal >= 0 ? '+' : '';
+        showToast(`${currentLang === 'id' ? 'Terjual! P&L:' : 'Sold! P&L:'} ${pnlSign}${toRp(pnlVal)}`, pnlVal >= 0 ? 'success' : 'warning');
+      } else {
+        showToast(currentLang === 'id' ? `Aset ${simbol} terjual` : `${simbol} sold`, 'success');
+      }
     }
     setBtnState('btn-sell-asset-submit', false);
   };
@@ -3448,7 +3522,16 @@
       const akun = getProp(tobj, 'Nama_Akun', 'Akun', 'Account') || '-';
       const tglRaw = getProp(tobj, 'Tanggal', 'Date');
       const trxId = getProp(tobj, 'ID_Transaksi', 'ID_Trx', 'ID') || '';
+      const refId = (getProp(tobj, 'Ref_ID', 'Ref ID') || '').toString().trim();
+      const tipeUpper = (getProp(tobj, 'Tipe', 'Type') || '').toString().trim().toUpperCase();
       activeDetailTrxId = trxId;
+      activeDetailTrxObj = tobj;
+
+      const editBtn = document.getElementById('btn-dtl-edit');
+      if (editBtn) {
+        const canEdit = Boolean(trxId) && tipeUpper !== 'NEUTRAL' && !refId.startsWith('TF-');
+        editBtn.classList.toggle('hidden', !canEdit);
+      }
 
       let dateStr = '-';
       if (tglRaw) {
@@ -3502,12 +3585,56 @@
     }
   };
 
+  window.openEditTransactionFromDetail = function () {
+    if (!activeDetailTrxObj) return;
+    const tobj = activeDetailTrxObj;
+    const trxId = getProp(tobj, 'ID_Transaksi', 'ID_Trx', 'ID') || '';
+    const tipe = (getProp(tobj, 'Tipe', 'Type') || 'OUTFLOW').toString().trim().toUpperCase();
+    const val = Math.round(extractNumber(getProp(tobj, 'Jumlah', 'Amount', 'Nominal')));
+    const kategori = getProp(tobj, 'Kategori', 'Category') || '';
+    const akun = getProp(tobj, 'Nama_Akun', 'Akun', 'Account') || '';
+    const ket = getProp(tobj, 'Keterangan', 'Description') || '';
+    const tglRaw = getProp(tobj, 'Tanggal', 'Date');
+
+    closeModal('modal-transaction-detail');
+    openModal('modal-trx', tipe);
+
+    document.getElementById('modal-trx-title').innerText = currentLang === 'id' ? 'Edit Transaksi' : 'Edit Transaction';
+    document.getElementById('form-trx-id').value = trxId;
+    const adminRow = document.getElementById('form-trx-admin-row');
+    if (adminRow) adminRow.classList.add('hidden');
+
+    const amtEl = document.getElementById('form-trx-amount');
+    amtEl.value = String(val);
+    formatRupiahInput(amtEl);
+
+    document.getElementById('form-trx-desc').value = ket;
+    const catSel = document.getElementById('form-trx-category');
+    if (catSel && kategori) {
+      if (!Array.from(catSel.options).some(o => o.value === kategori)) {
+        catSel.innerHTML += `<option value="${escapeHtml(kategori)}">${escapeHtml(kategori)}</option>`;
+      }
+      catSel.value = kategori;
+    }
+    const accSel = document.getElementById('form-trx-account');
+    if (accSel && akun) accSel.value = akun;
+
+    if (tglRaw) {
+      const d = parseSafeDate(tglRaw);
+      if (!isNaN(d.getTime())) {
+        document.getElementById('form-trx-date').value = getLocalDateStr(d);
+        document.getElementById('form-trx-time').value = getLocalTimeStr(d);
+      }
+    }
+    validateTrxForm();
+  };
+
   /* --------------------------------------------------------------------------
    * 17. HISTORY ANALYTICS, SEARCH & FILTER
    * -------------------------------------------------------------------------- */
   window.setHistoryFilter = function (filterType) {
     histFilterTime = filterType;
-    ['month', '7days', 'custom'].forEach(p => {
+    ['month', '7days', 'all', 'custom'].forEach(p => {
       const btn = document.getElementById('filter-' + p);
       if (!btn) return;
       const active = p === filterType;
@@ -3621,6 +3748,8 @@
         const s = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7, 0, 0, 0, 0);
         const e = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
         return txDate >= s && txDate <= e;
+      } else if (histFilterTime === 'all') {
+        return true;
       } else if (histFilterTime === 'custom') {
         const s = parseLocalDateInput(document.getElementById('date-start')?.value, false);
         const e = parseLocalDateInput(document.getElementById('date-end')?.value, true);
@@ -3800,6 +3929,108 @@
         </div>`;
     });
     historyListContainer.innerHTML = html;
+    renderBudgets();
+  }
+
+  function renderBudgets() {
+    const container = document.getElementById('budget-list-container');
+    if (!container) return;
+    const budgets = appData.M_Budget || [];
+    if (budgets.length === 0) {
+      container.innerHTML = `<p class="text-center text-xs text-stone-400 py-3">${currentLang === 'id' ? 'Belum ada batas anggaran bulanan.' : 'No monthly budgets set yet.'}</p>`;
+      return;
+    }
+    const now = new Date();
+    const curMonth = now.getMonth();
+    const curYear = now.getFullYear();
+    const spentByCat = {};
+    (appData.T_Transaksi || []).forEach(tx => {
+      const tglRaw = getProp(tx, 'Tanggal');
+      if (!tglRaw) return;
+      const d = parseSafeDate(tglRaw);
+      const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
+      const kat = (getProp(tx, 'Kategori') || '').toString().trim();
+      if (d.getMonth() === curMonth && d.getFullYear() === curYear && tipe === 'OUTFLOW' && kat !== 'Transfer Keluar') {
+        spentByCat[kat] = (spentByCat[kat] || 0) + extractNumber(getProp(tx, 'Jumlah'));
+      }
+    });
+
+    const budgetItems = [];
+    container.innerHTML = budgets.map((b, idx) => {
+      const idBudget = getProp(b, 'ID_Budget', 'ID') || '';
+      const kat = getProp(b, 'Kategori') || '-';
+      const batas = Math.max(1, extractNumber(getProp(b, 'Batas_Bulanan', 'Batas')));
+      const spent = spentByCat[kat] || 0;
+      const pct = Math.min(100, Math.round((spent / batas) * 100));
+      const isOver = spent > batas;
+      const isWarn = !isOver && pct >= 80;
+      const barColor = isOver ? 'bg-red-500' : isWarn ? 'bg-amber-500' : 'bg-[#0F5132] dark:bg-emerald-500';
+      const textColor = isOver ? 'text-red-500 dark:text-red-400' : isWarn ? 'text-amber-600 dark:text-amber-400' : 'text-[#0F5132] dark:text-emerald-400';
+      budgetItems.push({ idBudget, kat });
+      return `
+        <div class="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-stone-800 dark:text-stone-200 truncate">${escapeHtml(kat)}</p>
+              <p class="text-[10px] text-stone-400 mt-0.5">
+                <span class="privacy-mask" data-value="${spent}">${isPrivate ? '••••••••' : toRp(spent)}</span> /
+                <span class="privacy-mask" data-value="${batas}">${isPrivate ? '••••••••' : toRp(batas)}</span>
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs font-black ${textColor}">${Math.round((spent / batas) * 100)}%</span>
+              <button type="button" data-del-budget-idx="${idx}" class="text-stone-400 hover:text-red-500 transition p-1" aria-label="Delete Budget">&times;</button>
+            </div>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
+            <div class="${barColor} h-1.5 transition-all duration-500" style="width: ${pct}%"></div>
+          </div>
+        </div>`;
+    }).join('');
+    container._budgetItems = budgetItems;
+    if (container.dataset.clickBound !== 'true') {
+      container.dataset.clickBound = 'true';
+      container.addEventListener('click', function (e) {
+        const delBtn = e.target.closest('[data-del-budget-idx]');
+        if (!delBtn) return;
+        const item = (container._budgetItems || [])[Number(delBtn.getAttribute('data-del-budget-idx'))];
+        if (item) deleteBudgetAction(item.idBudget, item.kat);
+      });
+    }
+  }
+
+  window.openBudgetModal = function () {
+    const sel = document.getElementById('form-budget-category');
+    if (sel) {
+      sel.innerHTML = KATEGORI_OUTFLOW.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    }
+    const amt = document.getElementById('form-budget-amount');
+    if (amt) amt.value = '';
+    openModal('modal-budget');
+  };
+
+  window.submitBudgetForm = async function () {
+    const kat = document.getElementById('form-budget-category')?.value || '';
+    const batas = extractNumber(document.getElementById('form-budget-amount')?.value);
+    if (!kat || batas <= 0) {
+      showToast(currentLang === 'id' ? 'Pilih kategori dan batas > 0.' : 'Select category and limit > 0.', 'warning');
+      return;
+    }
+    setBtnState('btn-save-budget', true);
+    if (await apiPost({ action: 'saveBudget', kategori: kat, batas: batas })) {
+      closeModal('modal-budget');
+      await fetchAllData();
+      showToast(currentLang === 'id' ? 'Anggaran disimpan' : 'Budget saved', 'success');
+    }
+    setBtnState('btn-save-budget', false);
+  };
+
+  async function deleteBudgetAction(idBudget, kategori) {
+    if (!confirm(currentLang === 'id' ? `Hapus anggaran "${kategori}"?` : `Delete "${kategori}" budget?`)) return;
+    if (await apiPost({ action: 'deleteBudget', idBudget: idBudget, kategori: kategori })) {
+      await fetchAllData();
+      showToast(currentLang === 'id' ? 'Anggaran dihapus' : 'Budget deleted', 'info');
+    }
   }
 
   /* --------------------------------------------------------------------------
@@ -4247,6 +4478,51 @@
     a.download = `fintrack-v3-backup-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     showToast(currentLang === 'id' ? 'Backup JSON diunduh' : 'Backup JSON downloaded', 'success');
+  };
+
+  window.exportTransactionsCSV = function () {
+    const trxs = appData.T_Transaksi || [];
+    if (trxs.length === 0) {
+      showToast(currentLang === 'id' ? 'Belum ada data transaksi.' : 'No transaction data.', 'warning');
+      return;
+    }
+    const headers = ['ID_Transaksi', 'Tanggal', 'Tipe', 'Akun', 'Kategori', 'Jumlah', 'Keterangan', 'Ref_ID'];
+    const escCsv = v => `"${(v === undefined || v === null ? '' : String(v)).replace(/"/g, '""')}"`;
+    const rows = [headers.join(',')];
+    trxs.forEach(tx => {
+      rows.push([
+        escCsv(getProp(tx, 'ID_Transaksi', 'ID')),
+        escCsv(getProp(tx, 'Tanggal')),
+        escCsv(getProp(tx, 'Tipe')),
+        escCsv(getProp(tx, 'Akun', 'Nama_Akun')),
+        escCsv(getProp(tx, 'Kategori')),
+        escCsv(extractNumber(getProp(tx, 'Jumlah'))),
+        escCsv(getProp(tx, 'Keterangan')),
+        escCsv(getProp(tx, 'Ref_ID', 'Ref ID'))
+      ].join(','));
+    });
+    const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `fintrack-transactions-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    showToast(currentLang === 'id' ? 'CSV transaksi diunduh' : 'Transactions CSV downloaded', 'success');
+  };
+
+  window.changePasswordAction = async function () {
+    const oldPassword = (document.getElementById('form-old-pass')?.value || '').trim();
+    const newPassword = (document.getElementById('form-new-pass')?.value || '').trim();
+    if (!oldPassword || newPassword.length < 6) {
+      showToast(currentLang === 'id' ? 'Isi password lama & baru (min. 6 karakter).' : 'Enter current & new password (min 6 chars).', 'warning');
+      return;
+    }
+    setBtnState('btn-change-pass', true);
+    if (await apiPost({ action: 'changePassword', oldPassword: oldPassword, newPassword: newPassword })) {
+      document.getElementById('form-old-pass').value = '';
+      document.getElementById('form-new-pass').value = '';
+      showToast(currentLang === 'id' ? 'Password diperbarui!' : 'Password updated!', 'success');
+    }
+    setBtnState('btn-change-pass', false);
   };
 
   /* --------------------------------------------------------------------------
