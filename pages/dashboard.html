@@ -1,6 +1,7 @@
-<div class="space-y-6 pb-24" id="dashboard-container">
+<div class="space-y-6 pb-24 lg:pb-8" id="dashboard-container">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
   <!-- Main Balance Hero Card (Deep Forest Emerald & Integrated Cashflow Pills) -->
-  <div class="bg-gradient-to-br from-[#0F5132] via-[#0C4329] to-[#082E1C] dark:from-[#12261D] dark:via-[#0E1E17] dark:to-[#0A1410] p-6 rounded-[28px] text-white shadow-[0_18px_40px_-12px_rgba(15,81,50,0.45)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.75)] border border-emerald-400/15 relative overflow-hidden">
+  <div class="lg:col-span-7 bg-gradient-to-br from-[#0F5132] via-[#0C4329] to-[#082E1C] dark:from-[#12261D] dark:via-[#0E1E17] dark:to-[#0A1410] p-6 rounded-[28px] text-white shadow-[0_18px_40px_-12px_rgba(15,81,50,0.45)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.75)] border border-emerald-400/15 relative overflow-hidden flex flex-col justify-between">
     <!-- Decorative Ambient Glow -->
     <div class="absolute -right-12 -top-12 w-44 h-44 rounded-full bg-emerald-400/10 blur-2xl pointer-events-none"></div>
     <div class="absolute -left-10 -bottom-14 w-36 h-36 rounded-full bg-teal-300/10 blur-2xl pointer-events-none"></div>
@@ -67,9 +68,9 @@
   </div>
 
   <!-- Quick Menu (4 Squircle Action Tiles) -->
-  <div>
-    <h3 class="text-xs font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 mb-3 px-0.5" data-i18n="dash-qm">Quick Menu</h3>
-    <div class="grid grid-cols-4 gap-3" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
+  <div class="lg:col-span-5 lg:bg-white lg:dark:bg-[#111613] lg:p-6 lg:rounded-[28px] lg:border lg:border-stone-200/70 lg:dark:border-stone-800/80 lg:shadow-sm lg:flex lg:flex-col lg:justify-center">
+    <h3 class="text-xs font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 mb-3 lg:mb-4 px-0.5" data-i18n="dash-qm">Quick Menu</h3>
+    <div class="grid grid-cols-4 lg:grid-cols-2 gap-3" style="display: grid;">
       <div class="flex flex-col items-center gap-2 cursor-pointer group" onclick="openModal('modal-trx', 'INFLOW')">
         <button type="button" class="w-full aspect-square max-w-[74px] bg-white dark:bg-[#111613] rounded-[22px] shadow-sm border border-stone-200/70 dark:border-stone-800/80 flex items-center justify-center icon-box group-hover:border-[#0F5132]/40 dark:group-hover:border-emerald-500/40">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -99,12 +100,15 @@
       </div>
     </div>
   </div>
+  </div>
 
   <!-- Obsidian Lower Sheet Container: Stacked Cards, Subscriptions, Debts & Goals -->
-  <div class="-mx-6 px-6 pt-5 pb-10 bg-[#0E1310] dark:bg-[#0D120F] rounded-t-[34px] text-white shadow-[0_-14px_35px_rgba(7,9,8,0.18)] border-t border-white/10 space-y-7">
+  <div class="-mx-6 px-6 pt-5 pb-10 lg:mx-0 lg:p-6 bg-[#0E1310] dark:bg-[#0D120F] rounded-t-[34px] lg:rounded-[32px] text-white shadow-[0_-14px_35px_rgba(7,9,8,0.18)] border-t lg:border border-white/10 space-y-7">
     <!-- Sheet Handle Indicator -->
-    <div class="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1"></div>
+    <div class="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1 lg:hidden"></div>
 
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+    <div class="lg:col-span-5 space-y-7">
     <!-- Your Accounts: 3D Stacked Sliding Card Deck -->
     <div>
       <div class="flex justify-between items-center mb-3.5">
@@ -133,9 +137,11 @@
         </div>
       </div>
     </div>
+    </div>
 
+    <div class="lg:col-span-7 space-y-7 lg:border-l lg:border-white/10 lg:pl-7">
     <!-- Active Subscriptions -->
-    <div class="pt-2 border-t border-white/10">
+    <div class="pt-2 lg:pt-0 border-t lg:border-t-0 border-white/10">
       <div class="flex justify-between items-center mb-3">
         <h3 class="text-sm font-bold text-stone-200" data-i18n="dash-sub">Active Subscriptions</h3>
         <button type="button" onclick="openModal('modal-recurring')" class="text-xs font-bold text-emerald-400 hover:text-emerald-300 transition" data-i18n="btn-add-sub">+ Tagihan</button>
@@ -172,6 +178,8 @@
         <button type="button" onclick="openModal('modal-goal')" class="text-xs font-bold text-emerald-400 hover:text-emerald-300 transition" data-i18n="btn-add-goal">+ Create Target</button>
       </div>
       <div id="goals-list" class="space-y-2.5"></div>
+    </div>
+    </div>
     </div>
   </div>
 </div>

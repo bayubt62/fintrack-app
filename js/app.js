@@ -403,6 +403,21 @@
     return isNaN(finalNum) ? 0 : finalNum;
   }
 
+  function parseSafeDate(val) {
+    if (!val) return new Date(NaN);
+    if (val instanceof Date) return val;
+    if (typeof val === 'number') return new Date(val);
+    const s = val.toString().trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const p = s.split('-').map(Number);
+      return new Date(p[0], p[1] - 1, p[2], 0, 0, 0, 0);
+    }
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(s)) {
+      return new Date(s.replace(' ', 'T'));
+    }
+    return new Date(s);
+  }
+
   function getLocalDateStr(dateObj = new Date()) {
     const y = dateObj.getFullYear();
     const m = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -473,6 +488,7 @@
   function showLoading(show) {
     const el = document.getElementById('loading-overlay');
     if (!el) return;
+    clearTimeout(window._loadingHideTimer);
     if (show) {
       el.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
       void el.offsetWidth;
@@ -480,7 +496,7 @@
     } else {
       el.classList.remove('opacity-100');
       el.classList.add('opacity-0', 'pointer-events-none');
-      setTimeout(() => el.classList.add('hidden'), 300);
+      window._loadingHideTimer = setTimeout(() => el.classList.add('hidden'), 300);
     }
   }
 
@@ -692,9 +708,9 @@
   function getAssetLogoHtml(simbol) {
     if (!simbol) return '';
     let s = simbol.toUpperCase().trim();
-    let cryptoBase = s.replace('USD', '').replace('IDR', '').toLowerCase();
+    let cryptoBase = s.replace('USD', '').replace('IDR', '').toLowerCase().replace(/[^a-z0-9]/g, '');
     let fallbackUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(s.substring(0, 2))}&background=0F5132&color=fff&rounded=true&bold=true`;
-    let imgUrl = `https://assets.coincap.io/assets/icons/${cryptoBase}@2x.png`;
+    let imgUrl = cryptoBase ? `https://assets.coincap.io/assets/icons/${cryptoBase}@2x.png` : fallbackUrl;
     if (s.length === 4 && !s.includes('USD') && !s.includes('IDR')) {
       imgUrl = fallbackUrl;
     }
@@ -705,6 +721,8 @@
    * 7. AUTHENTICATION & HARDENED API CLIENT
    * -------------------------------------------------------------------------- */
   function clearSessionAndRedirect(msg) {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    sessionStorage.removeItem(CACHE_KEY);
     localStorage.removeItem(SESSION_EMAIL_KEY);
     localStorage.removeItem(SESSION_NAME_KEY);
     localStorage.removeItem(SESSION_TOKEN_KEY);
@@ -744,7 +762,7 @@
 
         localStorage.setItem(SESSION_EMAIL_KEY, sessionEmail);
         localStorage.setItem(SESSION_NAME_KEY, sessionName);
-        localStorage.setItem(SESSION_TOKEN_KEY, sessionToken);
+        sessionStorage.setItem(SESSION_TOKEN_KEY, sessionToken);
 
         updateUserHeaderDisplay();
         document.getElementById('login-page').classList.add('hidden-page');
@@ -830,13 +848,13 @@
       }
       if (result.status === 'success' && result.data) {
         appData = result.data;
-        localStorage.setItem(CACHE_KEY, JSON.stringify(appData));
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify(appData));
         renderAllHTMLData();
       }
     } catch (e) {
       clearTimeout(timeoutId);
       console.warn('Offline fallback active:', e);
-      const offlineData = localStorage.getItem(CACHE_KEY);
+      const offlineData = sessionStorage.getItem(CACHE_KEY);
       if (offlineData) {
         appData = JSON.parse(offlineData);
         showToast(currentLang === 'id' ? 'Mode Offline: Data sinkronisasi terakhir' : 'Offline Mode: Cached data', 'info');
@@ -858,8 +876,10 @@
 /* --------------------------------------------------------------------------
    * 8. SPA ROUTER & NAVIGATION
    * -------------------------------------------------------------------------- */
+  let pageTransitionToken = 0;
   window.showPage = async function (pageId) {
     activePage = pageId;
+    const myToken = ++pageTransitionToken;
     document.querySelectorAll('.nav-btn').forEach(btn => {
       btn.classList.remove('active-nav');
       btn.classList.add('text-stone-400');
@@ -868,6 +888,16 @@
     if (navTarget) {
       navTarget.classList.add('active-nav');
       navTarget.classList.remove('text-stone-400');
+    }
+
+    document.querySelectorAll('.side-nav-btn').forEach(btn => {
+      btn.classList.remove('bg-emerald-500/15', 'text-emerald-300', 'border-emerald-400/20');
+      btn.classList.add('text-stone-400', 'border-transparent');
+    });
+    const sideNavTarget = document.getElementById('side-nav-' + pageId);
+    if (sideNavTarget) {
+      sideNavTarget.classList.remove('text-stone-400', 'border-transparent');
+      sideNavTarget.classList.add('bg-emerald-500/15', 'text-emerald-300', 'border-emerald-400/20');
     }
 
     const mainContent = document.getElementById('main-content');
@@ -879,6 +909,7 @@
     mainContent.style.transform = 'translateY(15px) scale(0.98)';
 
     setTimeout(async () => {
+      if (myToken !== pageTransitionToken) return;
       if (!window.pageCache[pageId]) {
         showLoading(true);
         try {
@@ -892,6 +923,7 @@
             throw new Error('HTTP error ' + res.status);
           }
         } catch (e) {
+          if (myToken !== pageTransitionToken) return;
           mainContent.innerHTML = `
             <div class="flex flex-col items-center justify-center pt-24 text-center">
               <h2 class="text-lg font-bold text-stone-800 dark:text-white">Gagal Memuat Halaman</h2>
@@ -905,6 +937,7 @@
         }
         showLoading(false);
       }
+      if (myToken !== pageTransitionToken) return;
 
       mainContent.innerHTML = window.pageCache[pageId];
       applyLanguage();
@@ -1215,6 +1248,7 @@
         const card = e.target.closest('[data-acc-action]');
         if (!card) return;
         const idx = Number(card.getAttribute('data-deck-index'));
+        if (stage._wasDragged) return;
         const action = card.getAttribute('data-acc-action');
         if (action === 'select') {
           selectAccountCard(idx);
@@ -1238,11 +1272,13 @@
       startX = e.touches[0].clientX;
       deltaX = 0;
       isDragging = true;
+      stage._wasDragged = false;
     }, { passive: true });
 
     stage.addEventListener('touchmove', e => {
       if (!isDragging || !e.touches || !e.touches[0]) return;
       deltaX = e.touches[0].clientX - startX;
+      if (Math.abs(deltaX) > 12) stage._wasDragged = true;
     }, { passive: true });
 
     stage.addEventListener('touchend', () => {
@@ -1252,6 +1288,31 @@
         slideAccountDeck(deltaX < 0 ? 1 : -1);
       }
       deltaX = 0;
+      setTimeout(() => { stage._wasDragged = false; }, 50);
+    });
+
+    stage.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      startX = e.clientX;
+      deltaX = 0;
+      isDragging = true;
+      stage._wasDragged = false;
+    });
+
+    window.addEventListener('mousemove', e => {
+      if (!isDragging) return;
+      deltaX = e.clientX - startX;
+      if (Math.abs(deltaX) > 12) stage._wasDragged = true;
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!isDragging) return;
+      isDragging = false;
+      if (Math.abs(deltaX) > 42) {
+        slideAccountDeck(deltaX < 0 ? 1 : -1);
+      }
+      deltaX = 0;
+      setTimeout(() => { stage._wasDragged = false; }, 50);
     });
   }
 
@@ -1320,6 +1381,10 @@
     const lblBal = document.getElementById('lbl-acc-balance-input');
     const recSec = document.getElementById('acc-reconcile-section');
     const delBtn = document.getElementById('btn-delete-account');
+    const recCheck = document.getElementById('form-acc-record-adj');
+    const recNote = document.getElementById('form-acc-adj-note');
+    if (recCheck) recCheck.checked = false;
+    if (recNote) recNote.value = '';
 
     if (existing) {
       if (titleEl) titleEl.innerText = currentLang === 'id' ? 'Edit Rekening' : 'Edit Account';
@@ -1492,6 +1557,14 @@
 
     if (!currentScannedItems || currentScannedItems.length === 0) {
       section.classList.add('hidden');
+      window.isAdvanceMode = false;
+      const btnAdv = document.getElementById('btn-advance-mode');
+      if (btnAdv) {
+        btnAdv.classList.remove('bg-[#0F5132]', 'text-white');
+        btnAdv.classList.add('text-[#0F5132]');
+      }
+      const catSelect = document.getElementById('form-trx-category');
+      if (catSelect && catSelect.parentElement) catSelect.parentElement.classList.remove('hidden');
       return;
     }
     section.classList.remove('hidden');
@@ -1666,24 +1739,13 @@
       tipe: type,
       akun: account,
       jumlah: amount,
+      admin: admin,
       kategori: category,
       keterangan: desc,
       tanggal: combinedDateTime,
       itemsDetail: JSON.stringify(itemsToSend),
       refId: receiptRefId
     })) {
-      if (admin > 0) {
-        await apiPost({
-          action: 'addTransaction',
-          tipe: 'OUTFLOW',
-          akun: account,
-          jumlah: admin,
-          kategori: 'Biaya Admin',
-          keterangan: `Admin trx ${category}`,
-          tanggal: combinedDateTime,
-          refId: receiptRefId
-        });
-      }
       await fetchAllData();
       closeModal('modal-trx', true);
       showToast(currentLang === 'id' ? 'Transaksi tersimpan' : 'Transaction saved', 'success');
@@ -1862,7 +1924,7 @@
     return (appData.T_Transaksi || []).some(tobj => {
       const tglRaw = getProp(tobj, 'Tanggal');
       if (!tglRaw) return false;
-      const tgl = new Date(tglRaw);
+      const tgl = parseSafeDate(tglRaw);
       const tipe = (getProp(tobj, 'Tipe') || '').toString().trim().toUpperCase();
       const ket = (getProp(tobj, 'Keterangan') || '').toString().trim();
       const refId = (getProp(tobj, 'Ref_ID', 'Ref ID') || '').toString().trim();
@@ -2223,14 +2285,14 @@
 
       const lblTotal = 'Total';
       const lblPaid = currentLang === 'en' ? 'Paid' : 'Dibayar';
-      const mergedHistory = [...paymentTrxs, ...additionTrxs].sort((a, b) => new Date(getProp(b, 'Tanggal') || 0).getTime() - new Date(getProp(a, 'Tanggal') || 0).getTime());
+      const mergedHistory = [...paymentTrxs, ...additionTrxs].sort((a, b) => parseSafeDate(getProp(b, 'Tanggal') || 0).getTime() - parseSafeDate(getProp(a, 'Tanggal') || 0).getTime());
 
       let trxsHtml = '';
       if (mergedHistory.length > 0) {
         trxsHtml += `<div class="mt-3 pt-3 border-t border-stone-200/60 dark:border-stone-800 space-y-2">`;
         mergedHistory.forEach(tx => {
           const txDateRaw = getProp(tx, 'Tanggal');
-          const txDateObj = txDateRaw ? new Date(txDateRaw) : null;
+          const txDateObj = txDateRaw ? parseSafeDate(txDateRaw) : null;
           const txDate = txDateObj ? `${txDateObj.getDate().toString().padStart(2, '0')} ${i18n[currentLang]['month-names'][txDateObj.getMonth()].substring(0, 3)} ${txDateObj.getFullYear()}` : '-';
           const txNominal = extractNumber(getProp(tx, 'Jumlah'));
           const isAddition = (getProp(tx, 'Tipe') || '') === 'NEUTRAL';
@@ -2393,18 +2455,9 @@
       harga: harga,
       kurs: kursValas,
       akun: akun,
-      mataUang: mataUangBeli
+      mataUang: mataUangBeli,
+      admin: admin
     })) {
-      if (admin > 0 && !akun.startsWith('VALAS_')) {
-        await apiPost({
-          action: 'addTransaction',
-          tipe: 'OUTFLOW',
-          akun: akun,
-          jumlah: admin,
-          kategori: 'Biaya Admin',
-          keterangan: `Admin beli aset ${simbol}`
-        });
-      }
       closeModal('modal-buy-asset');
       document.getElementById('form-asset-simbol').value = '';
       document.getElementById('form-asset-jumlah').value = '';
@@ -2420,7 +2473,11 @@
     const idAset = document.getElementById('form-sell-asset-id').value;
     const simbol = document.getElementById('form-sell-asset-simbol').value;
     const unitDijual = parseFloat((document.getElementById('form-sell-asset-jumlah').value || '0').replace(/,/g, '.')) || 0;
-    const hargaJual = extractNumber(document.getElementById('form-sell-asset-harga').value);
+    const assetCurr = (window.lastAssetData && window.lastAssetData.mataUang) ? window.lastAssetData.mataUang : 'IDR';
+    const hargaJualRaw = document.getElementById('form-sell-asset-harga').value;
+    const hargaJual = assetCurr !== 'IDR'
+      ? (parseFloat((hargaJualRaw || '0').replace(/,/g, '.')) || 0)
+      : extractNumber(hargaJualRaw);
     const akunTujuan = document.getElementById('form-sell-asset-account').value;
     const maxUnit = parseFloat(document.getElementById('sell-asset-max-display').getAttribute('data-raw')) || 0;
     const admin = extractNumber(document.getElementById('form-sell-asset-admin').value) || 0;
@@ -2437,19 +2494,10 @@
       simbol: simbol,
       jumlahJual: unitDijual,
       hargaJual: hargaJual,
-      totalDapat: Math.round(unitDijual * hargaJual),
-      akunTujuan: akunTujuan
+      totalDapat: unitDijual * hargaJual,
+      akunTujuan: akunTujuan,
+      admin: admin
     })) {
-      if (admin > 0 && !akunTujuan.startsWith('VALAS_')) {
-        await apiPost({
-          action: 'addTransaction',
-          tipe: 'OUTFLOW',
-          akun: akunTujuan,
-          jumlah: admin,
-          kategori: 'Biaya Admin',
-          keterangan: `Admin jual aset ${simbol}`
-        });
-      }
       closeModal('modal-sell-asset');
       document.getElementById('form-sell-asset-jumlah').value = '';
       document.getElementById('form-sell-asset-harga').value = '';
@@ -2544,7 +2592,7 @@
     (appData.T_Transaksi || []).forEach(tx => {
       const tglRaw = getProp(tx, 'Tanggal');
       if (!tglRaw) return;
-      const tgl = new Date(tglRaw);
+      const tgl = parseSafeDate(tglRaw);
       if (tgl.getMonth() === currentMonth && tgl.getFullYear() === currentYear) {
         const val = extractNumber(getProp(tx, 'Jumlah'));
         const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
@@ -2837,6 +2885,7 @@
         idAset: a.idAset,
         simbol: a.simbol,
         jenisAset: a.jenisAset,
+        mataUang: a.mataUang,
         totalJumlah: a.totalJumlah,
         avgHargaBeli,
         totalInvestasi: a.totalInvestasi,
@@ -2897,7 +2946,7 @@
         if (item.kind === 'wallet') {
           openWalletDetailModal(item.nama, item.bal);
         } else {
-          openAssetDetailModal(item.idAset, item.simbol, item.jenisAset, item.totalJumlah, item.avgHargaBeli, item.totalInvestasi, item.hargaSekarang, item.totalValSekarang, item.nominalReturn, item.pnl);
+          openAssetDetailModal(item.idAset, item.simbol, item.jenisAset, item.totalJumlah, item.avgHargaBeli, item.totalInvestasi, item.hargaSekarang, item.totalValSekarang, item.nominalReturn, item.pnl, item.mataUang);
         }
       });
     }
@@ -2910,7 +2959,7 @@
         if (!el) return;
         const item = (assetContainer._assetItems || [])[Number(el.getAttribute('data-asset-idx'))];
         if (item) {
-          openAssetDetailModal(item.idAset, item.simbol, item.jenisAset, item.totalJumlah, item.avgHargaBeli, item.totalInvestasi, item.hargaSekarang, item.totalValSekarang, item.nominalReturn, item.pnl);
+          openAssetDetailModal(item.idAset, item.simbol, item.jenisAset, item.totalJumlah, item.avgHargaBeli, item.totalInvestasi, item.hargaSekarang, item.totalValSekarang, item.nominalReturn, item.pnl, item.mataUang);
         }
       });
     }
@@ -2972,8 +3021,8 @@
     }
   }
 
-  window.openAssetDetailModal = function (idAset, simbol, jenisAset, lot, avgHarga, investasi, liveHarga, totalVal, nominalReturn, pnlPercent) {
-    window.lastAssetData = { idAset, simbol, jenisAset, lot, avgHarga, investasi, liveHarga, totalVal, nominalReturn, pnlPercent };
+  window.openAssetDetailModal = function (idAset, simbol, jenisAset, lot, avgHarga, investasi, liveHarga, totalVal, nominalReturn, pnlPercent, mataUang = 'IDR') {
+    window.lastAssetData = { idAset, simbol, jenisAset, lot, avgHarga, investasi, liveHarga, totalVal, nominalReturn, pnlPercent, mataUang };
     const simbolEl = document.getElementById('det-aset-simbol');
     if (simbolEl) simbolEl.innerText = simbol;
     const logoEl = document.getElementById('det-aset-logo');
@@ -3004,6 +3053,21 @@
         if (inputId) inputId.value = idAset;
         const inputSimbol = document.getElementById('form-sell-asset-simbol');
         if (inputSimbol) inputSimbol.value = simbol;
+        const sellPriceInput = document.getElementById('form-sell-asset-harga');
+        const sellPriceLbl = document.getElementById('lbl-sell-price');
+        if (sellPriceInput) {
+          if (mataUang && mataUang !== 'IDR') {
+            if (sellPriceLbl) sellPriceLbl.innerText = currentLang === 'id' ? `Harga Jual per Unit (${mataUang})` : `Selling Price per Unit (${mataUang})`;
+            sellPriceInput.oninput = function () { formatDecimalInput(this); };
+            sellPriceInput.inputMode = 'decimal';
+            sellPriceInput.placeholder = '0.00';
+          } else {
+            if (sellPriceLbl) sellPriceLbl.innerText = t('lbl-sell-price');
+            sellPriceInput.oninput = function () { formatRupiahInput(this); };
+            sellPriceInput.inputMode = 'numeric';
+            sellPriceInput.placeholder = '0';
+          }
+        }
         openModal('modal-sell-asset');
       };
     }
@@ -3157,7 +3221,7 @@
     (appData.T_Transaksi || []).filter(tx => getProp(tx, 'Tipe') !== 'NEUTRAL').forEach(tx => {
       const tglRaw = getProp(tx, 'Tanggal');
       if (!tglRaw) return;
-      const tgl = new Date(tglRaw);
+      const tgl = parseSafeDate(tglRaw);
       if (tgl.getMonth() === currentCalMonth && tgl.getFullYear() === currentCalYear) {
         const dateNum = tgl.getDate();
         if (!dailyData[dateNum]) dailyData[dateNum] = { in: 0, out: 0 };
@@ -3212,7 +3276,7 @@
     const dailyTrxs = (appData.T_Transaksi || []).filter(tx => {
       const tglRaw = getProp(tx, 'Tanggal');
       if (!tglRaw || getProp(tx, 'Tipe') === 'NEUTRAL') return false;
-      const tgl = new Date(tglRaw);
+      const tgl = parseSafeDate(tglRaw);
       return tgl.getDate() === day && tgl.getMonth() === currentCalMonth && tgl.getFullYear() === currentCalYear;
     });
 
@@ -3224,7 +3288,7 @@
     }
 
     let html = '';
-    [...dailyTrxs].sort((a, b) => new Date(getProp(b, 'Tanggal') || 0).getTime() - new Date(getProp(a, 'Tanggal') || 0).getTime()).forEach(tobj => {
+    [...dailyTrxs].sort((a, b) => parseSafeDate(getProp(b, 'Tanggal') || 0).getTime() - parseSafeDate(getProp(a, 'Tanggal') || 0).getTime()).forEach(tobj => {
       const isOut = (getProp(tobj, 'Tipe') || '').toString().trim().toUpperCase() === 'OUTFLOW';
       const sign = isOut ? '-' : '+';
       const kategori = getProp(tobj, 'Kategori') || '';
@@ -3265,7 +3329,7 @@
 
       let dateStr = '-';
       if (tglRaw) {
-        const d = new Date(tglRaw);
+        const d = parseSafeDate(tglRaw);
         const mName = i18n[currentLang]['month-names'][d.getMonth()];
         dateStr = `${d.getDate().toString().padStart(2, '0')} ${mName} ${d.getFullYear()} • ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')} ${getTimezoneLabel()}`;
       }
@@ -3427,7 +3491,7 @@
     return trxs.filter(tx => {
       const tgl = getProp(tx, 'Tanggal');
       if (!tgl) return false;
-      const txDate = new Date(tgl);
+      const txDate = parseSafeDate(tgl);
       if (histFilterTime === 'month') {
         return txDate.getMonth() === today.getMonth() && txDate.getFullYear() === today.getFullYear();
       } else if (histFilterTime === '7days') {
@@ -3578,12 +3642,12 @@
     }
 
     let html = '';
-    const sortedTransactions = [...searchedList].sort((a, b) => new Date(getProp(b, 'Tanggal') || 0).getTime() - new Date(getProp(a, 'Tanggal') || 0).getTime());
+    const sortedTransactions = [...searchedList].sort((a, b) => parseSafeDate(getProp(b, 'Tanggal') || 0).getTime() - parseSafeDate(getProp(a, 'Tanggal') || 0).getTime());
     let currentDateGroup = '';
 
     sortedTransactions.forEach(tobj => {
       const tglRaw = getProp(tobj, 'Tanggal');
-      const tglObj = tglRaw ? new Date(tglRaw) : null;
+      const tglObj = tglRaw ? parseSafeDate(tglRaw) : null;
       let dateString = tglObj ? `${tglObj.getDate().toString().padStart(2, '0')} ${i18n[currentLang]['month-names'][tglObj.getMonth()]} ${tglObj.getFullYear()}` : '-';
       if (dateString !== currentDateGroup) {
         html += `<div class="px-4 py-2 bg-[#FAF8F5] dark:bg-[#161D19] border-y border-stone-200/70 dark:border-stone-800"><span class="text-[10px] font-extrabold text-stone-500 dark:text-stone-400 uppercase tracking-wider">${dateString}</span></div>`;
@@ -3640,16 +3704,19 @@
 
     (appData.M_Portofolio || []).forEach(a => {
       const jumlah = parseFloat((getProp(a, 'Jumlah', 'Unit') || '0').toString().replace(',', '.')) || 0;
+      const jenisAset = getProp(a, 'Jenis_Aset', 'Jenis Aset', 'Jenis') || '';
+      const mataUang = (getProp(a, 'Mata_Uang', 'Mata Uang') || 'IDR').toString().trim().toUpperCase();
       const hargaLiveRaw = getProp(a, 'Harga_Realtime', 'Harga Saat Ini');
-      const hargaSekarang = (hargaLiveRaw !== undefined && hargaLiveRaw !== null && hargaLiveRaw !== '') ? extractNumber(hargaLiveRaw) : extractNumber(getProp(a, 'Harga_Beli', 'Harga Beli'));
-      totalAsset += (jumlah * hargaSekarang);
+      const hargaSekarangRaw = (hargaLiveRaw !== undefined && hargaLiveRaw !== null && hargaLiveRaw !== '') ? extractNumber(hargaLiveRaw) : extractNumber(getProp(a, 'Harga_Beli', 'Harga Beli'));
+      const fxToIDR = (mataUang !== 'IDR' && jenisAset !== 'Valuta Asing') ? getFxRateToIDR(mataUang) : 1;
+      totalAsset += (jumlah * hargaSekarangRaw * fxToIDR);
     });
 
     let totalOutflowHistorical = 0, uniqueMonths = new Set();
     (appData.T_Transaksi || []).filter(tx => getProp(tx, 'Tipe') !== 'NEUTRAL').forEach(tx => {
       const tglRaw = getProp(tx, 'Tanggal');
       if (!tglRaw) return;
-      const tgl = new Date(tglRaw);
+      const tgl = parseSafeDate(tglRaw);
       const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
       const kategori = (getProp(tx, 'Kategori') || '').toString().trim();
       if (tipe === 'OUTFLOW' && kategori !== 'Transfer Keluar') {
@@ -3720,7 +3787,7 @@
     let years = new Set();
     trxs.forEach(tx => {
       const tgl = getProp(tx, 'Tanggal');
-      if (tgl) years.add(new Date(tgl).getFullYear());
+      if (tgl) years.add(parseSafeDate(tgl).getFullYear());
     });
     if (years.size === 0) years.add(new Date().getFullYear());
 
@@ -3752,7 +3819,7 @@
     let vm = new Set();
     tx.forEach(item => {
       const tgl = getProp(item, 'Tanggal');
-      if (tgl && new Date(tgl).getFullYear() === exportSelectedYear) vm.add(new Date(tgl).getMonth());
+      if (tgl && parseSafeDate(tgl).getFullYear() === exportSelectedYear) vm.add(parseSafeDate(tgl).getMonth());
     });
     const monthNames = i18n[currentLang]['month-names'];
     let html = '';
@@ -3805,6 +3872,19 @@
           let valAwal = getProp(acc, 'Saldo_Awal', 'Saldo Awal');
           currentRealtimeBalance += extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
         });
+      } else if (selectedAccount.startsWith('VALAS_')) {
+        const valasSym = selectedAccount.replace('VALAS_', '').trim().toUpperCase();
+        const valasRate = getFxRateToIDR(valasSym);
+        let totalUnits = 0;
+        (appData.M_Portofolio || []).forEach(a => {
+          if (
+            getProp(a, 'Jenis_Aset', 'Jenis Aset', 'Jenis') === 'Valuta Asing' &&
+            (getProp(a, 'Simbol', 'Nama Aset') || '').toString().trim().toUpperCase() === valasSym
+          ) {
+            totalUnits += parseFloat((getProp(a, 'Jumlah', 'Unit') || '0').toString().replace(',', '.')) || 0;
+          }
+        });
+        currentRealtimeBalance = Math.round(totalUnits * valasRate);
       } else {
         const accData = (appData.M_Akun || []).find(a => getProp(a, 'Nama_Akun', 'Nama Akun') === selectedAccount);
         if (accData) {
@@ -3820,12 +3900,12 @@
         if (isAllAccounts) return true;
         return getProp(tx, 'Nama_Akun', 'Akun') === selectedAccount;
       });
-      relevantTrxs.sort((a, b) => new Date(getProp(a, 'Tanggal')).getTime() - new Date(getProp(b, 'Tanggal')).getTime());
+      relevantTrxs.sort((a, b) => parseSafeDate(getProp(a, 'Tanggal')).getTime() - parseSafeDate(getProp(b, 'Tanggal')).getTime());
 
       const endOfTargetMonth = new Date(year, monthIdx + 1, 0, 23, 59, 59, 999).getTime();
       let mutasiSetelahTarget = 0;
       relevantTrxs.forEach(tx => {
-        const tgl = new Date(getProp(tx, 'Tanggal')).getTime();
+        const tgl = parseSafeDate(getProp(tx, 'Tanggal')).getTime();
         if (tgl > endOfTargetMonth) {
           const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
           const val = extractNumber(getProp(tx, 'Jumlah'));
@@ -3836,7 +3916,7 @@
 
       let saldoAkhirBulan = currentRealtimeBalance - mutasiSetelahTarget;
       let monthTrxs = relevantTrxs.filter(tx => {
-        const d = new Date(getProp(tx, 'Tanggal'));
+        const d = parseSafeDate(getProp(tx, 'Tanggal'));
         return d.getMonth() === monthIdx && d.getFullYear() === year;
       });
 
@@ -3860,7 +3940,7 @@
       tableRows.push(['', { content: t('pdf-bal-start'), styles: { fontStyle: 'bold' } }, '', { content: new Intl.NumberFormat('id-ID').format(saldoAwalBulan), styles: { fontStyle: 'bold' } }]);
 
       monthTrxs.forEach(tx => {
-        const d = new Date(getProp(tx, 'Tanggal'));
+        const d = parseSafeDate(getProp(tx, 'Tanggal'));
         const dateStr = `${d.getDate().toString().padStart(2, '0')} ${i18n[currentLang]['month-names'][d.getMonth()].substring(0, 3)} ${d.getFullYear()}`;
         const timeStr = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')} ${getTimezoneLabel()}`;
         const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
@@ -4113,7 +4193,11 @@
 
     sessionEmail = localStorage.getItem(SESSION_EMAIL_KEY);
     sessionName = localStorage.getItem(SESSION_NAME_KEY);
-    sessionToken = localStorage.getItem(SESSION_TOKEN_KEY);
+    sessionToken = sessionStorage.getItem(SESSION_TOKEN_KEY) || localStorage.getItem(SESSION_TOKEN_KEY);
+    if (sessionToken && !sessionStorage.getItem(SESSION_TOKEN_KEY)) {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, sessionToken);
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
 
     initPTR();
 
