@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Fintrack">
@@ -48,6 +48,7 @@
       -webkit-text-size-adjust: 100%;
       -webkit-tap-highlight-color: transparent;
       overscroll-behavior-y: none;
+      touch-action: pan-x pan-y;
     }
 
     .hidden-page { display: none !important; }
@@ -149,7 +150,6 @@
   <div id="fintrack-cold-splash" class="fixed inset-0 z-[999999] bg-[#0F5132] flex flex-col items-center justify-center transition-opacity duration-500 opacity-100 pointer-events-auto">
     <div class="flex flex-col items-center justify-center logo-breath">
       <img src="Logo_Fintrack.png" onerror="this.style.display='none'" alt="Fintrack Logo" class="h-28 md:h-36 object-contain drop-shadow-2xl">
-      <span class="text-white font-black text-2xl tracking-tight mt-2">Fintrack</span>
     </div>
     <div class="absolute bottom-16 flex gap-2">
       <div class="w-2.5 h-2.5 rounded-full bg-[#34D399] animate-bounce" style="animation-delay: 0ms"></div>
@@ -194,7 +194,7 @@
   </div>
 
   <!-- Global Loading Overlay -->
-  <div id="loading-overlay" class="fixed inset-0 z-[200] flex items-center justify-center bg-[#FAF8F5]/90 dark:bg-[#070908]/90 backdrop-blur-xl transition-opacity duration-500 opacity-100">
+  <div id="loading-overlay" class="fixed inset-0 z-[10000] flex items-center justify-center bg-[#FAF8F5]/90 dark:bg-[#070908]/90 backdrop-blur-xl transition-opacity duration-500 opacity-100">
     <div class="flex flex-col items-center gap-4">
       <div class="coin-spinner w-16 h-16 rounded-full bg-gradient-to-tr from-[#10B981] to-[#0F5132] shadow-[0_10px_30px_rgba(16,185,129,0.35)] flex items-center justify-center border-4 border-emerald-300/40">
         <span class="text-white font-bold text-2xl">Rp</span>
