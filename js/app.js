@@ -3749,9 +3749,9 @@
     const conf = levelConfig[newLevelNum];
     const badgeEl = document.getElementById('user-level-badge');
     if (badgeEl && conf) {
-      badgeEl.className = `mt-1 px-2.5 py-0.5 rounded-full text-[9px] font-bold text-white shadow-sm transition-all duration-300 flex items-center gap-1 hover:scale-105 active:scale-95 bg-gradient-to-r ${conf.color}`;
+      badgeEl.className = `mt-1 px-2.5 py-0.5 rounded-full text-[9px] font-bold text-white shadow-sm transition-all duration-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:scale-105 active:scale-95 bg-gradient-to-r ${conf.color}`;
       document.getElementById('badge-icon').innerText = conf.icon;
-      document.getElementById('badge-text').innerText = conf.title;
+      document.getElementById('badge-text').innerText = `Level ${newLevelNum}`;
     }
 
     for (let i = 1; i <= 6; i++) {
