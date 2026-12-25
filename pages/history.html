@@ -6,9 +6,14 @@
         <h2 class="text-xl font-extrabold tracking-tight text-stone-900 dark:text-white" data-i18n="hist-title">Financial Recap</h2>
         <p class="text-[11px] font-medium text-stone-500 dark:text-stone-400 mt-0.5 lang-custom" data-id="Analisis arus kas & riwayat mutasi" data-en="Cashflow analytics & mutation history">Analisis arus kas & riwayat mutasi</p>
       </div>
-      <button type="button" onclick="openModal('modal-export-pdf')" class="w-10 h-10 flex items-center justify-center rounded-full bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 shadow-sm hover:bg-[#EDF5F0] dark:hover:bg-[#18201C] transition active:scale-95" aria-label="Export Statement">
-        <svg class="w-5 h-5 text-[#0F5132] dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-      </button>
+      <div class="flex items-center gap-2">
+        <select id="hist-year-select" onchange="changeDataYearFilter(this.value)" aria-label="Year Filter" class="h-10 px-3 rounded-full bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-xs font-extrabold text-[#0F5132] dark:text-emerald-300 shadow-sm outline-none cursor-pointer">
+          <option value="ALL" class="lang-custom" data-id="Semua Tahun" data-en="All Years">Semua Tahun</option>
+        </select>
+        <button type="button" onclick="openModal('modal-export-pdf')" class="w-10 h-10 flex items-center justify-center rounded-full bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 shadow-sm hover:bg-[#EDF5F0] dark:hover:bg-[#18201C] transition active:scale-95" aria-label="Export Statement">
+          <svg class="w-5 h-5 text-[#0F5132] dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+        </button>
+      </div>
     </div>
 
     <!-- Period Filter Pills -->

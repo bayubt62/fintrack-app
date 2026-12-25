@@ -89,6 +89,12 @@ function doPost(e) {
       return response(registerUser(res));
     }
 
+    if (action === 'forgotPassword') {
+      lock.waitLock(15000);
+      lockAcquired = true;
+      return response(forgotPassword(res));
+    }
+
     const email = (res.email || '').toString().trim();
     const token = (res.token || '').toString().trim();
 
@@ -141,14 +147,20 @@ function doPost(e) {
         return response(transferFunds(res));
       case 'addRecurring':
         return response(addRecurring(res));
+      case 'updateRecurring':
+        return response(updateRecurring(res));
       case 'deleteRecurring':
         return response(deleteRecurring(res));
       case 'addGoal':
         return response(addGoal(res));
+      case 'updateGoal':
+        return response(updateGoal(res));
       case 'manageGoalFunds':
         return response(manageGoalFunds(res));
       case 'addDebt':
         return response(addDebt(res));
+      case 'updateDebt':
+        return response(updateDebt(res));
       case 'payDebt':
         return response(payDebt(res));
       case 'buyAsset':
@@ -596,6 +608,49 @@ function resetMemberPassword(payload) {
   return { status: 'error', message: 'Anggota tidak ditemukan.' };
 }
 
+function forgotPassword(payload) {
+  const inputEmail = (payload.email || '').toString().trim().toLowerCase();
+  if (!inputEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inputEmail)) {
+    return { status: 'error', message: 'Format email tidak valid.' };
+  }
+
+  const cache = CacheService.getScriptCache();
+  const fpKey = 'FP_RATE_' + sha256Hex(inputEmail);
+  const count = Number(cache.get(fpKey) || 0);
+  if (count >= 3) {
+    return { status: 'error', message: 'Terlalu banyak permintaan reset password. Coba lagi dalam 15 menit.' };
+  }
+  cache.put(fpKey, String(count + 1), 900);
+
+  const sheet = getSS().getSheetByName('M_User');
+  if (sheet) {
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      const sheetEmail = (data[i][0] || '').toString().trim().toLowerCase();
+      if (sheetEmail === inputEmail) {
+        const rowStatus = (data[i][6] || 'ACTIVE').toString().trim().toUpperCase();
+        if (rowStatus === 'DISABLED') {
+          return { status: 'error', message: 'Akun Anda dinonaktifkan oleh Kepala Keluarga.' };
+        }
+        const tempPass = 'FT-' + Utilities.getUuid().replace(/-/g, '').substring(0, 8).toUpperCase();
+        const newSalt = Utilities.getUuid().replace(/-/g, '').substring(0, 16);
+        sheet.getRange(i + 1, 3).setValue(hashPasswordV3(tempPass, newSalt));
+        try {
+          MailApp.sendEmail({
+            to: data[i][0].toString().trim(),
+            subject: 'Fintrack - Reset Password Akun',
+            body: 'Halo ' + (data[i][1] || 'Pengguna') + ',\n\nPassword sementara baru Anda adalah: ' + tempPass + '\n\nSilakan login menggunakan password ini dan segera ubah melalui menu Pengaturan.'
+          });
+        } catch (e) {
+          return { status: 'error', message: 'Gagal mengirim email reset password. Periksa izin MailApp.' };
+        }
+        break;
+      }
+    }
+  }
+  return { status: 'success', message: 'Jika email terdaftar, password sementara telah dikirim ke inbox Anda.' };
+}
+
 function loginUser(email, password) {
   const sheet = getSS().getSheetByName('M_User');
   if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
@@ -860,6 +915,7 @@ function getUserData(email, yearFilter) {
   const result = {
     status: 'success',
     data: {},
+    availableYears: [],
     family: {
       role: userRole,
       familyId: familyId,
@@ -868,6 +924,7 @@ function getUserData(email, yearFilter) {
     }
   };
 
+  const yearsSet = {};
   tables.forEach(function (tableName) {
     const sheet = getSS().getSheetByName(tableName);
     if (!sheet) {
@@ -883,9 +940,13 @@ function getUserData(email, yearFilter) {
     const userRows = rows.filter(function (row) {
       const rowEmail = row[0] ? row[0].toString().trim().toLowerCase() : '';
       if (!rowEmail || allowedEmails.indexOf(rowEmail) === -1) return false;
-      if (targetYear && tableName === 'T_Transaksi' && row[2]) {
+      if (tableName === 'T_Transaksi' && row[2]) {
         const d = new Date(row[2]);
-        if (!isNaN(d.getTime()) && d.getFullYear() !== targetYear) return false;
+        if (!isNaN(d.getTime())) {
+          const yr = d.getFullYear();
+          yearsSet[yr] = true;
+          if (targetYear && yr !== targetYear) return false;
+        }
       }
       return true;
     });
@@ -913,6 +974,7 @@ function getUserData(email, yearFilter) {
     });
   });
 
+  result.availableYears = Object.keys(yearsSet).map(Number).sort(function (a, b) { return b - a; });
   return result;
 }
 
@@ -1571,6 +1633,34 @@ function addRecurring(payload) {
   return { status: 'success' };
 }
 
+function updateRecurring(payload) {
+  const idRec = (payload.idRec || '').toString().trim();
+  const nama = (payload.nama || '').toString().trim();
+  const nominal = Math.round(Number(payload.nominal) || 0);
+  const tglTagihan = parseInt(payload.tgl_tagihan, 10);
+  const akun = (payload.akun || '').toString().trim();
+  const frekuensi = (payload.frekuensi || 'Bulanan').toString().trim();
+  if (!idRec || !nama || nominal <= 0 || isNaN(tglTagihan) || tglTagihan < 1 || tglTagihan > 31 || !akun) {
+    return { status: 'error', message: 'Parameter langganan tidak valid.' };
+  }
+  const sheet = getOrCreateSheet('M_Recurring');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (
+      data[i][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+      data[i][1].toString().trim() === idRec
+    ) {
+      sheet.getRange(i + 1, 3).setValue(sanitizeSheetText(nama));
+      sheet.getRange(i + 1, 4).setValue(nominal);
+      sheet.getRange(i + 1, 5).setValue(sanitizeSheetText(frekuensi));
+      sheet.getRange(i + 1, 6).setValue(tglTagihan);
+      sheet.getRange(i + 1, 7).setValue(sanitizeSheetText(akun));
+      return { status: 'success' };
+    }
+  }
+  return { status: 'error', message: 'Data langganan tidak ditemukan.' };
+}
+
 function deleteRecurring(payload) {
   const sheet = getOrCreateSheet('M_Recurring');
   const data = sheet.getDataRange().getValues();
@@ -1864,6 +1954,28 @@ function addGoal(payload) {
   return { status: 'success' };
 }
 
+function updateGoal(payload) {
+  const idGoal = (payload.idGoal || '').toString().trim();
+  const nama = (payload.nama || '').toString().trim();
+  const target = Math.round(Number(payload.target) || 0);
+  if (!idGoal || !nama || target <= 0) {
+    return { status: 'error', message: 'Parameter target tidak valid.' };
+  }
+  const sheet = getOrCreateSheet('M_Goals');
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (
+      rows[i][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+      rows[i][1].toString().trim() === idGoal
+    ) {
+      sheet.getRange(i + 1, 3).setValue(sanitizeSheetText(nama));
+      sheet.getRange(i + 1, 4).setValue(target);
+      return { status: 'success' };
+    }
+  }
+  return { status: 'error', message: 'Target tabungan tidak ditemukan.' };
+}
+
 function manageGoalFunds(payload) {
   const sheetGoal = getOrCreateSheet('M_Goals');
   const rows = sheetGoal.getDataRange().getValues();
@@ -1990,6 +2102,33 @@ function addDebt(payload) {
   ]);
 
   return { status: 'success' };
+}
+
+function updateDebt(payload) {
+  const idDebt = (payload.idDebt || '').toString().trim();
+  const kontak = (payload.kontak || '').toString().trim();
+  const sisaBaru = Math.round(Number(payload.sisa) || 0);
+  if (!idDebt || !kontak || sisaBaru < 0) {
+    return { status: 'error', message: 'Parameter utang/piutang tidak valid.' };
+  }
+  const sheet = getOrCreateSheet('M_Debt');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (
+      data[i][0].toString().trim().toLowerCase() === payload.email.toLowerCase() &&
+      data[i][1].toString().trim() === idDebt
+    ) {
+      const oldAwal = Number(data[i][4]) || 0;
+      const oldSisa = Number(data[i][5]) || 0;
+      const delta = sisaBaru - oldSisa;
+      sheet.getRange(i + 1, 4).setValue(sanitizeSheetText(kontak));
+      sheet.getRange(i + 1, 5).setValue(Math.max(sisaBaru, oldAwal + delta));
+      sheet.getRange(i + 1, 6).setValue(sisaBaru);
+      sheet.getRange(i + 1, 7).setValue(sisaBaru <= 0 ? 'COMPLETED' : 'ACTIVE');
+      return { status: 'success' };
+    }
+  }
+  return { status: 'error', message: 'Data utang/piutang tidak ditemukan.' };
 }
 
 function payDebt(payload) {

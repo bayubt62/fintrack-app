@@ -54,6 +54,13 @@
       </div>
       <span class="text-[10px] font-bold text-stone-400 dark:text-stone-500 uppercase tracking-wider lang-custom" data-id="Kepemilikan" data-en="Holdings">Kepemilikan</span>
     </div>
+    <div id="asset-type-filters" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <button type="button" onclick="setPortfolioTypeFilter('ALL')" data-atype="ALL" class="atype-filter-btn px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-[#0F5132] dark:bg-emerald-500 text-white dark:text-[#070908] transition lang-custom" data-id="Semua" data-en="All">Semua</button>
+      <button type="button" onclick="setPortfolioTypeFilter('Cryptocurrency')" data-atype="Cryptocurrency" class="atype-filter-btn px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 transition lang-custom" data-id="Kripto" data-en="Crypto">Kripto</button>
+      <button type="button" onclick="setPortfolioTypeFilter('Saham')" data-atype="Saham" class="atype-filter-btn px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 transition lang-custom" data-id="Saham" data-en="Stocks">Saham</button>
+      <button type="button" onclick="setPortfolioTypeFilter('Reksadana')" data-atype="Reksadana" class="atype-filter-btn px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 transition lang-custom" data-id="Reksadana" data-en="Mutual Funds">Reksadana</button>
+      <button type="button" onclick="setPortfolioTypeFilter('Emas')" data-atype="Emas" class="atype-filter-btn px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 text-stone-600 dark:text-stone-300 transition lang-custom" data-id="Emas" data-en="Gold">Emas</button>
+    </div>
     <div id="asset-list" class="space-y-2.5"></div>
   </div>
 

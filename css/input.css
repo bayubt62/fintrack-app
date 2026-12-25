@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@source "../index.html";
+@source "../pages/**/*.html";
+@source "../js/**/*.js";
+
+@theme {
+  --color-primary: #2CE59B;
+  --color-primary-dark: #183B2B;
+  --color-forest-hero: #0F5132;
+  --color-forest-dark: #0B3F27;
+  --color-cream-bg: #FAF8F5;
+  --color-cream-card: #EDE7DA;
+  --color-cream-btn: #EAE3D2;
+  --color-dark-bg: #070908;
+  --color-dark-surface: #111613;
+  --color-dark-card: #161D19;
+  --color-dark-border: #252E29;
+}

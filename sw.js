@@ -1,8 +1,14 @@
-const CACHE_NAME = 'fintrack-shell-v3.5';
+const CACHE_NAME = 'fintrack-shell-v3.6';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './js/app.js',
+  './css/styles.css',
+  './js/core.js',
+  './js/auth.js',
+  './js/transactions.js',
+  './js/portfolio.js',
+  './js/history.js',
+  './js/pdf.js',
   './pages/dashboard.html',
   './pages/calendar.html',
   './pages/portfolio.html',
