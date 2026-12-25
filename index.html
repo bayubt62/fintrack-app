@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Fintrack">
 
   <link rel="apple-touch-icon" href="Display_Logo.png">
-  <link rel="icon" type="image/png" href="Display_Logo.png">
+  <link rel="icon" type="image/svg+xml" href="fintrack-display-logo.svg">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0F5132">
 
@@ -173,14 +173,70 @@
       opacity: 0;
       animation: cascadeIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
+
+    /* Circular Reveal Splash */
+    #fintrack-cold-splash {
+      clip-path: circle(150% at 50% 50%);
+      -webkit-clip-path: circle(150% at 50% 50%);
+      transition: clip-path 0.65s cubic-bezier(0.77, 0, 0.175, 1), -webkit-clip-path 0.65s cubic-bezier(0.77, 0, 0.175, 1), opacity 0.4s ease;
+    }
+    #fintrack-cold-splash.splash-reveal-exit {
+      clip-path: circle(0% at 50% 50%);
+      -webkit-clip-path: circle(0% at 50% 50%);
+      pointer-events: none;
+    }
+
+    /* Modal Enter / Exit Animations */
+    @keyframes modalIn {
+      0% { opacity: 0; transform: scale(0.94) translateY(12px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes modalOut {
+      0% { opacity: 1; transform: scale(1) translateY(0); }
+      100% { opacity: 0; transform: scale(0.94) translateY(10px); }
+    }
+    .modal-entering > div {
+      animation: modalIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .modal-exiting {
+      opacity: 0 !important;
+      transition: opacity 0.18s ease !important;
+      pointer-events: none;
+    }
+    .modal-exiting > div {
+      animation: modalOut 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+    }
+
+    /* Item Exit & Layout Expand Animations */
+    @keyframes itemExit {
+      0% { opacity: 1; transform: translateX(0) scale(1); }
+      100% { opacity: 0; transform: translateX(18px) scale(0.96); }
+    }
+    .item-exiting {
+      animation: itemExit 0.22s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+      pointer-events: none;
+    }
+    @keyframes layoutExpand {
+      0% { opacity: 0; transform: translateY(-6px) scaleY(0.95); }
+      100% { opacity: 1; transform: translateY(0) scaleY(1); }
+    }
+    .layout-expand {
+      transform-origin: top center;
+      animation: layoutExpand 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Morphing Pills & Buttons */
+    .toggle-btn, .time-filter-btn, .side-nav-btn, #accounts-deck-dots button {
+      transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
   </style>
 </head>
 <body class="bg-[#FAF8F5] dark:bg-[#070908] min-h-screen w-full relative text-[#141A17] dark:text-[#E8ECE9] transition-colors duration-300 overflow-x-clip">
 
-  <!-- Cold Launch Splash Screen -->
-  <div id="fintrack-cold-splash" class="fixed inset-0 z-[999999] bg-[#0F5132] flex flex-col items-center justify-center transition-opacity duration-500 opacity-100 pointer-events-auto">
-    <div class="flex flex-col items-center justify-center logo-breath">
-      <img src="Logo_Fintrack.png" onerror="this.style.display='none'" alt="Fintrack Logo" class="h-28 md:h-36 object-contain drop-shadow-2xl">
+  <!-- Cold Launch Splash Screen (Circular Reveal) -->
+  <div id="fintrack-cold-splash" class="fixed inset-0 z-[999999] bg-[#0F5132] flex flex-col items-center justify-center opacity-100 pointer-events-auto">
+    <div id="splash-logo-wrap" class="flex flex-col items-center justify-center logo-breath transition-transform duration-500">
+      <img src="fintrack-logo.svg" onerror="this.onerror=null;this.src='Logo_Fintrack.png'" alt="Fintrack Logo" class="h-28 md:h-36 object-contain drop-shadow-2xl">
     </div>
     <div class="absolute bottom-16 flex gap-2">
       <div class="w-2.5 h-2.5 rounded-full bg-[#34D399] animate-bounce" style="animation-delay: 0ms"></div>
@@ -192,17 +248,18 @@
   <script>
     (function () {
       var coldSplash = document.getElementById('fintrack-cold-splash');
+      var logoWrap = document.getElementById('splash-logo-wrap');
       if (sessionStorage.getItem('fintrack_cold_splash_shown')) {
         coldSplash.style.display = 'none';
       } else {
         setTimeout(function () {
-          coldSplash.classList.remove('opacity-100');
-          coldSplash.classList.add('opacity-0');
+          if (logoWrap) logoWrap.style.transform = 'scale(1.12)';
+          coldSplash.classList.add('splash-reveal-exit');
           setTimeout(function () {
             coldSplash.style.display = 'none';
             sessionStorage.setItem('fintrack_cold_splash_shown', 'true');
-          }, 500);
-        }, 1800);
+          }, 680);
+        }, 1500);
       }
     })();
   </script>
@@ -238,7 +295,7 @@
   <section id="login-page" class="fixed inset-0 z-[100] flex flex-col justify-center items-center px-6 py-6 bg-[#FAF8F5] dark:bg-[#070908] hidden-page overflow-y-auto">
     <div class="w-full max-w-md space-y-6 my-auto">
       <div class="text-center flex flex-col items-center">
-        <img src="Logo_Fintrack.png" onerror="this.style.display='none'" alt="Fintrack Logo" class="h-16 md:h-20 mb-2 object-contain drop-shadow-sm transition-transform">
+        <img src="fintrack-logo.svg" onerror="this.onerror=null;this.src='Logo_Fintrack.png'" alt="Fintrack Logo" class="h-16 md:h-20 mb-2 object-contain drop-shadow-sm transition-transform">
         <p class="text-xs text-stone-500 dark:text-stone-400 font-semibold mt-1" data-i18n="app-desc">Enterprise Wealth Management</p>
       </div>
       <div class="bg-white dark:bg-[#111613] p-6 sm:p-7 rounded-[32px] shadow-xl border border-stone-200/80 dark:border-stone-800 space-y-4">
@@ -332,7 +389,7 @@
     <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:my-6 lg:h-[calc(100vh-3rem)] bg-[#0E1310] dark:bg-[#0D120F] rounded-[32px] p-5 text-white border border-white/10 shadow-2xl justify-between">
       <div class="space-y-6">
         <div class="flex items-center gap-3 px-2 pt-1">
-          <img src="Logo_Fintrack.png" onerror="this.style.display='none'" alt="Fintrack" class="w-9 h-9 object-contain">
+          <img src="fintrack-logo.svg" onerror="this.onerror=null;this.src='Logo_Fintrack.png'" alt="Fintrack" class="w-9 h-9 object-contain">
           <div>
             <p class="text-base font-black tracking-tight text-white leading-none">Fintrack</p>
             <p class="text-[10px] font-semibold text-emerald-400 mt-1">Enterprise V3.0</p>

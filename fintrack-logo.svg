@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 326 100" role="img" aria-label="FinTrack Primary Horizontal Logo">
+  <style>
+    :root {
+      --ft-fin-color: #0F172A;
+      --ft-track-color: #0F766E;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ft-fin-color: #F8FAFC;
+        --ft-track-color: #2DD4BF;
+      }
+    }
+    .ftl-stem { transform-box: fill-box; transform-origin: center bottom; opacity: 0; animation: ftlStemIn 0.5s cubic-bezier(0.22,1,0.36,1) forwards; }
+    .ftl-top { transform-box: fill-box; transform-origin: left center; opacity: 0; animation: ftlTopIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.14s forwards; }
+    .ftl-mid { transform-box: fill-box; transform-origin: left center; opacity: 0; animation: ftlMidIn 0.45s cubic-bezier(0.22,1,0.36,1) 0.28s forwards; }
+    .ftl-shadow { opacity: 0; animation: ftlFadeIn 0.35s ease-out 0.42s forwards; }
+    .ftl-dot { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: ftlDotIn 0.5s cubic-bezier(0.34,1.56,0.64,1) 0.4s forwards; }
+    .ftl-pulse { transform-box: fill-box; transform-origin: center; opacity: 0; animation: ftlPulseRing 2.8s ease-out 1.1s infinite; }
+    .ftl-word-fin { fill: var(--ft-fin-color); opacity: 0; animation: ftlWordFinIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.46s forwards; }
+    .ftl-word-track { fill: var(--ft-track-color); opacity: 0; animation: ftlWordTrackIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.58s forwards; }
+    @keyframes ftlStemIn { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes ftlTopIn { from { transform: translateX(-16px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlMidIn { from { transform: translateX(-14px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes ftlDotIn { from { transform: scale(0); } to { transform: scale(1); } }
+    @keyframes ftlWordFinIn { from { transform: translateX(-10px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlWordTrackIn { from { transform: translateX(-8px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlPulseRing { 0% { transform: scale(1); opacity: 0.45; } 75% { transform: scale(2.1); opacity: 0; } 100% { transform: scale(2.1); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .ftl-stem, .ftl-top, .ftl-mid, .ftl-shadow, .ftl-dot, .ftl-pulse, .ftl-word-fin, .ftl-word-track { animation: none !important; opacity: 1 !important; transform: none !important; }
+      .ftl-pulse { opacity: 0 !important; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="ftl-stem-grad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="ftl-top-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="52%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="ftl-mid-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="55%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="ftl-dot-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="ftl-shadow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(2, 10) scale(0.8)">
+    <path class="ftl-stem" d="M 18 30 L 36 30 L 36 77 A 9 9 0 0 1 18 77 Z" fill="url(#ftl-stem-grad)"/>
+    <rect class="ftl-shadow" x="18" y="32" width="18" height="8" fill="url(#ftl-shadow)"/>
+    <rect class="ftl-shadow" x="18" y="61" width="18" height="7" fill="url(#ftl-shadow)"/>
+    <path class="ftl-top" d="M 18 32 A 18 18 0 0 1 36 14 L 74 14 A 9 9 0 0 1 74 32 Z" fill="url(#ftl-top-grad)"/>
+    <path class="ftl-mid" d="M 18 43 L 49 43 A 9 9 0 0 1 49 61 L 18 61 Z" fill="url(#ftl-mid-grad)"/>
+    <g transform="translate(74, 52)">
+      <circle class="ftl-pulse" cx="0" cy="0" r="9" fill="#10B981" opacity="0"/>
+      <circle class="ftl-dot" cx="0" cy="0" r="9" fill="url(#ftl-dot-grad)"/>
+    </g>
+  </g>
+  <text class="ftl-wordmark" x="86" y="69" font-family="'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif" font-size="52" letter-spacing="-1.6"><tspan class="ftl-word-fin" font-weight="800">Fin</tspan><tspan class="ftl-word-track" font-weight="500">Track</tspan></text>
+</svg>

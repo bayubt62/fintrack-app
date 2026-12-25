@@ -492,6 +492,50 @@
     return formatMoney(num, currentCurrency);
   }
 
+  function animateRollingNumber(el, targetVal, prefix = '') {
+    if (!el) return;
+    const target = Number(targetVal) || 0;
+    el.setAttribute('data-value', target);
+    if (isPrivate) {
+      el.innerText = '••••••••';
+      el._rolledVal = target;
+      return;
+    }
+    const prev = (typeof el._rolledVal === 'number') ? el._rolledVal : 0;
+    if (el._rolledVal === target && el.innerText.trim() !== '') {
+      el.innerText = `${prefix}${toRp(target)}`;
+      return;
+    }
+    el._rolledVal = target;
+    if (el._rollRaf) cancelAnimationFrame(el._rollRaf);
+    const duration = 520;
+    const startTime = performance.now();
+    const step = now => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = prev + ((target - prev) * eased);
+      el.innerText = `${prefix}${toRp(progress < 1 ? Math.round(current) : target)}`;
+      if (progress < 1) {
+        el._rollRaf = requestAnimationFrame(step);
+      } else {
+        el._rollRaf = null;
+      }
+    };
+    el._rollRaf = requestAnimationFrame(step);
+  }
+
+  function applyStaggerChildren(container, selector = ':scope > *', stepMs = 40, baseDelayMs = 0) {
+    if (!container) return;
+    const items = container.querySelectorAll(selector);
+    items.forEach((item, idx) => {
+      if (idx > 14) return;
+      item.classList.remove('stagger-cascade');
+      void item.offsetWidth;
+      item.style.animationDelay = `${baseDelayMs + (idx * stepMs)}ms`;
+      item.classList.add('stagger-cascade');
+    });
+  }
+
   function toExactIDR(num) {
     if (isNaN(num)) num = 0;
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(num);
@@ -1237,7 +1281,9 @@
   window.openModal = function (id, type = null) {
     const el = document.getElementById(id);
     if (!el) return;
-    el.classList.remove('hidden-page', 'hidden');
+    clearTimeout(el._exitTimer);
+    el.classList.remove('hidden-page', 'hidden', 'modal-exiting');
+    el.classList.add('modal-entering');
     el.style.display = '';
 
     if (id === 'modal-trx') {
@@ -1293,7 +1339,15 @@
     }
 
     const el = document.getElementById(id);
-    if (el) el.classList.add('hidden-page', 'hidden');
+    if (el) {
+      el.classList.remove('modal-entering');
+      el.classList.add('modal-exiting');
+      clearTimeout(el._exitTimer);
+      el._exitTimer = setTimeout(() => {
+        el.classList.add('hidden-page', 'hidden');
+        el.classList.remove('modal-exiting');
+      }, 180);
+    }
 
     if (id === 'modal-trx') {
       const trxIdEl = document.getElementById('form-trx-id');
@@ -1845,13 +1899,23 @@
   };
 
   window.removeScannedItem = function (index) {
-    currentScannedItems.splice(index, 1);
-    window.renderScannedItems();
-    let totalBelanja = currentScannedItems.reduce((sum, item) => sum + (item.price || 0), 0);
-    const amountInput = document.getElementById('form-trx-amount');
-    if (amountInput) {
-      amountInput.value = totalBelanja;
-      formatRupiahInput(amountInput);
+    const container = document.getElementById('itemsContainer');
+    const row = container && container.children[index];
+    const finishRemove = () => {
+      currentScannedItems.splice(index, 1);
+      window.renderScannedItems();
+      let totalBelanja = currentScannedItems.reduce((sum, item) => sum + (item.price || 0), 0);
+      const amountInput = document.getElementById('form-trx-amount');
+      if (amountInput) {
+        amountInput.value = totalBelanja;
+        formatRupiahInput(amountInput);
+      }
+    };
+    if (row) {
+      row.classList.add('item-exiting');
+      setTimeout(finishRemove, 200);
+    } else {
+      finishRemove();
     }
   };
 
@@ -1874,6 +1938,7 @@
       return;
     }
     section.classList.remove('hidden');
+    section.classList.add('layout-expand');
 
     const typeEl = document.getElementById('form-trx-tipe');
     const type = typeEl ? typeEl.value : 'OUTFLOW';
@@ -2417,7 +2482,13 @@
   window.dismissDueBanner = function () {
     dueBannerDismissed = true;
     const banner = document.getElementById('due-alert-banner');
-    if (banner) banner.classList.add('hidden');
+    if (banner) {
+      banner.classList.add('item-exiting');
+      setTimeout(() => {
+        banner.classList.add('hidden');
+        banner.classList.remove('item-exiting');
+      }, 220);
+    }
   };
 
   window.prepareGoalAction = function (actionType, goalName, goalId = '') {
@@ -3001,8 +3072,7 @@
       let valAwal = getProp(acc, 'Saldo_Awal', 'Saldo Awal');
       totalBalance += extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
     });
-    balEl.setAttribute('data-value', totalBalance);
-    balEl.innerText = isPrivate ? '••••••••' : toRp(totalBalance);
+    animateRollingNumber(balEl, totalBalance);
     applyCascade(balEl, 0);
 
     let inc = 0, exp = 0;
@@ -3022,13 +3092,11 @@
     });
 
     if (sumIncEl) {
-      sumIncEl.setAttribute('data-value', inc);
-      sumIncEl.innerText = isPrivate ? '••••••••' : toRp(inc);
+      animateRollingNumber(sumIncEl, inc);
       applyCascade(sumIncEl, 60);
     }
     if (sumExpEl) {
-      sumExpEl.setAttribute('data-value', exp);
-      sumExpEl.innerText = isPrivate ? '••••••••' : toRp(exp);
+      animateRollingNumber(sumExpEl, exp);
       applyCascade(sumExpEl, 90);
     }
 
@@ -3100,7 +3168,7 @@
         });
       }
       debtListContainer.innerHTML = debtHtml === '' ? `<p class="text-center text-xs text-stone-400 py-3 bg-white/5 rounded-2xl border border-white/5">${t('no-data-period')}</p>` : debtHtml;
-      applyCascade(debtListContainer, 240);
+      applyStaggerChildren(debtListContainer, ':scope > div', 45, 180);
     }
   }
 
@@ -3167,7 +3235,7 @@
         });
       }
       container.innerHTML = html;
-      applyCascade(container, 300);
+      applyStaggerChildren(container, ':scope > div', 45, 220);
     });
   }
 
@@ -3242,7 +3310,7 @@
       });
     }
     container.innerHTML = html;
-    applyCascade(container, 180);
+    applyStaggerChildren(container, ':scope > div', 45, 120);
   }
 
   function renderPortfolioScreen(drawChart = true) {
@@ -3409,6 +3477,8 @@
 
     walletContainer.innerHTML = walletHtml || `<p class="text-center text-xs text-stone-400 italic py-2">${currentLang === 'id' ? 'Belum ada dompet investasi.' : 'No investment wallets yet.'}</p>`;
     assetContainer.innerHTML = assetHtml || `<p class="text-center text-xs text-stone-400 italic py-4 bg-white dark:bg-[#111613] rounded-2xl border border-stone-200/70 dark:border-stone-800">${t('no-asset')}</p>`;
+    applyStaggerChildren(walletContainer, ':scope > div', 40, 0);
+    applyStaggerChildren(assetContainer, ':scope > div', 40, 80);
 
     renderGoals();
 
@@ -3434,8 +3504,7 @@
     const totalNetAsset = dataValues.reduce((a, b) => a + (isNaN(b) ? 0 : b), 0);
     const portoCenter = document.getElementById('porto-center-val');
     if (portoCenter) {
-      portoCenter.setAttribute('data-value', totalNetAsset);
-      portoCenter.innerText = isPrivate ? '••••••••' : toRp(totalNetAsset);
+      animateRollingNumber(portoCenter, totalNetAsset);
     }
 
     if (drawChart && document.getElementById('portfolioChart') && typeof Chart !== 'undefined') {
@@ -3781,6 +3850,7 @@
         </div>`;
     });
     listContainer.innerHTML = html;
+    applyStaggerChildren(listContainer, ':scope > div', 35, 0);
     applyPrivacyMasks();
   }
 
@@ -3933,8 +4003,13 @@
     });
     const customPanel = document.getElementById('custom-date-container');
     if (customPanel) {
-      if (filterType === 'custom') { customPanel.classList.remove('hidden'); customPanel.classList.add('grid'); }
-      else { customPanel.classList.add('hidden'); customPanel.classList.remove('grid'); }
+      if (filterType === 'custom') {
+        customPanel.classList.remove('hidden');
+        customPanel.classList.add('grid', 'layout-expand');
+      } else {
+        customPanel.classList.add('hidden');
+        customPanel.classList.remove('grid', 'layout-expand');
+      }
     }
     renderHistoryScreen();
   };
@@ -4087,14 +4162,9 @@
     });
 
     const diff = sumIn - sumOut;
-    document.getElementById('hist-sum-in').setAttribute('data-value', sumIn);
-    document.getElementById('hist-sum-in').innerText = isPrivate ? '••••••••' : toRp(sumIn);
-    document.getElementById('hist-sum-out').setAttribute('data-value', sumOut);
-    document.getElementById('hist-sum-out').innerText = isPrivate ? '••••••••' : toRp(sumOut);
-
-    const diffEl = document.getElementById('hist-sum-diff');
-    diffEl.setAttribute('data-value', diff);
-    diffEl.innerText = isPrivate ? '••••••••' : `${diff >= 0 ? '+' : ''}${toRp(diff)}`;
+    animateRollingNumber(document.getElementById('hist-sum-in'), sumIn);
+    animateRollingNumber(document.getElementById('hist-sum-out'), sumOut);
+    animateRollingNumber(document.getElementById('hist-sum-diff'), diff, diff >= 0 ? '+' : '');
 
     let chartDataRaw = [], listDataRaw = [], centerLabel = '';
     if (histToggleType === 'INFLOW') {
@@ -4241,6 +4311,7 @@
         </div>`;
     });
     historyListContainer.innerHTML = html;
+    applyStaggerChildren(historyListContainer, ':scope > div[onclick]', 30, 0);
     renderBudgets();
     renderFamilyEvaluation(periodData);
   }
@@ -4742,7 +4813,11 @@
 
       let logoBase64 = null, logoHeight = 12, logoWidth = 36;
       try {
-        logoBase64 = await getBase64ImageFromUrl('Logo_Fintrack.png');
+        try {
+          logoBase64 = await getBase64ImageFromUrl('fintrack-logo.svg');
+        } catch (svgErr) {
+          logoBase64 = await getBase64ImageFromUrl('Logo_Fintrack.png');
+        }
         const imgProps = doc.getImageProperties(logoBase64);
         logoWidth = 45;
         logoHeight = (imgProps.height * logoWidth) / imgProps.width;

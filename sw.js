@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fintrack-shell-v3.3';
+const CACHE_NAME = 'fintrack-shell-v3.4';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const SHELL_ASSETS = [
   './pages/calendar.html',
   './pages/portfolio.html',
   './pages/history.html',
+  './fintrack-logo.svg',
+  './fintrack-display-logo.svg',
   './Logo_Fintrack.png',
   './Display_Logo.png'
 ];

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FinTrack Display Logo">
+  <style>
+    .ftd-ambient { transform-box: fill-box; transform-origin: center; animation: ftdAmbientBreathe 5.5s ease-in-out infinite; }
+    .ftd-dash-orbit { transform-origin: 0 0; animation: ftdSpinCCW 36s linear infinite; }
+    .ftd-orbit { transform-origin: 0 0; animation: ftdSpinCW 9s linear infinite; }
+    .ftd-stem { transform-box: fill-box; transform-origin: center bottom; opacity: 0; animation: ftdStemIn 0.55s cubic-bezier(0.22,1,0.36,1) forwards; }
+    .ftd-top { transform-box: fill-box; transform-origin: left center; opacity: 0; animation: ftdTopIn 0.55s cubic-bezier(0.22,1,0.36,1) 0.14s forwards; }
+    .ftd-mid { transform-box: fill-box; transform-origin: left center; opacity: 0; animation: ftdMidIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.28s forwards; }
+    .ftd-shadow { opacity: 0; animation: ftdFadeIn 0.35s ease-out 0.42s forwards; }
+    .ftd-dot { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: ftdDotIn 0.55s cubic-bezier(0.34,1.56,0.64,1) 0.4s forwards; }
+    .ftd-pulse { transform-box: fill-box; transform-origin: center; opacity: 0; animation: ftdPulseRing 2.8s ease-out 1.1s infinite; }
+    @keyframes ftdAmbientBreathe { 0%, 100% { transform: scale(0.95); opacity: 0.78; } 50% { transform: scale(1.06); opacity: 1; } }
+    @keyframes ftdSpinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes ftdSpinCCW { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
+    @keyframes ftdStemIn { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes ftdTopIn { from { transform: translateX(-16px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftdMidIn { from { transform: translateX(-14px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftdFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes ftdDotIn { from { transform: scale(0); } to { transform: scale(1); } }
+    @keyframes ftdPulseRing { 0% { transform: scale(1); opacity: 0.45; } 75% { transform: scale(2.1); opacity: 0; } 100% { transform: scale(2.1); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .ftd-stem, .ftd-top, .ftd-mid, .ftd-shadow, .ftd-dot, .ftd-pulse, .ftd-ambient, .ftd-orbit, .ftd-dash-orbit { animation: none !important; opacity: 1 !important; transform: none !important; }
+      .ftd-pulse { opacity: 0 !important; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="ftd-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="60%" stop-color="#0B1120"/>
+      <stop offset="100%" stop-color="#080D1A"/>
+    </linearGradient>
+    <radialGradient id="ftd-ambient" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.28"/>
+      <stop offset="45%" stop-color="#2563EB" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B1120" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ftd-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#10B981" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1E293B" stop-opacity="0.3"/>
+    </linearGradient>
+    <linearGradient id="ftd-stem-grad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <linearGradient id="ftd-top-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="50%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="ftd-mid-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="50%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="ftd-dot-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="ftd-arc-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="ftd-shadow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#020617" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#020617" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#ftd-bg)"/>
+  <rect x="2" y="2" width="508" height="508" rx="106" fill="none" stroke="url(#ftd-border)" stroke-width="3"/>
+  <circle class="ftd-ambient" cx="256" cy="256" r="210" fill="url(#ftd-ambient)"/>
+  <g class="ftd-ornaments" transform="translate(256, 256)">
+    <circle r="176" fill="none" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="2"/>
+    <g class="ftd-dash-orbit">
+      <circle r="196" fill="none" stroke="#38BDF8" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="4 14" stroke-linecap="round"/>
+    </g>
+    <g class="ftd-orbit">
+      <circle r="176" fill="none" stroke="url(#ftd-arc-grad)" stroke-width="4" stroke-dasharray="190 920" stroke-linecap="round"/>
+    </g>
+  </g>
+  <g transform="translate(115, 116) scale(2.8)">
+    <path class="ftd-stem" d="M 18 30 L 36 30 L 36 77 A 9 9 0 0 1 18 77 Z" fill="url(#ftd-stem-grad)"/>
+    <rect class="ftd-shadow" x="18" y="32" width="18" height="8" fill="url(#ftd-shadow)"/>
+    <rect class="ftd-shadow" x="18" y="61" width="18" height="7" fill="url(#ftd-shadow)"/>
+    <path class="ftd-top" d="M 18 32 A 18 18 0 0 1 36 14 L 74 14 A 9 9 0 0 1 74 32 Z" fill="url(#ftd-top-grad)"/>
+    <path class="ftd-mid" d="M 18 43 L 49 43 A 9 9 0 0 1 49 61 L 18 61 Z" fill="url(#ftd-mid-grad)"/>
+    <g transform="translate(74, 52)">
+      <circle class="ftd-pulse" cx="0" cy="0" r="9" fill="#10B981" opacity="0"/>
+      <circle class="ftd-dot" cx="0" cy="0" r="9" fill="url(#ftd-dot-grad)"/>
+    </g>
+  </g>
+</svg>
