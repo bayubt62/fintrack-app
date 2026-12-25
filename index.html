@@ -174,17 +174,54 @@
       animation: cascadeIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
-    /* Circular Reveal Splash */
+    /* Circular Reveal Splash (Soft & Elegant) */
     #fintrack-cold-splash {
       clip-path: circle(150% at 50% 50%);
       -webkit-clip-path: circle(150% at 50% 50%);
-      transition: clip-path 0.65s cubic-bezier(0.77, 0, 0.175, 1), -webkit-clip-path 0.65s cubic-bezier(0.77, 0, 0.175, 1), opacity 0.4s ease;
+      transition: clip-path 0.85s cubic-bezier(0.22, 1, 0.36, 1), -webkit-clip-path 0.85s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.65s ease;
     }
     #fintrack-cold-splash.splash-reveal-exit {
       clip-path: circle(0% at 50% 50%);
       -webkit-clip-path: circle(0% at 50% 50%);
+      opacity: 0;
       pointer-events: none;
     }
+
+    /* Inline FinTrack SVG Theme & Staggered Reveal */
+    .ftl-fin-theme { fill: #0F172A; transition: fill 0.25s ease; }
+    .ftl-track-theme { fill: #0F766E; transition: fill 0.25s ease; }
+    html.dark .ftl-fin-theme { fill: #F8FAFC; }
+    html.dark .ftl-track-theme { fill: #2DD4BF; }
+    .ftl-fin-light { fill: #F8FAFC; }
+    .ftl-track-light { fill: #2DD4BF; }
+
+    .ftl-stem { transform-box: fill-box; transform-origin: center bottom; opacity: 0; animation: ftlStemIn 0.5s cubic-bezier(0.22,1,0.36,1) forwards; }
+    .ftl-top { transform-box: fill-box; transform-origin: left center; opacity: 0; animation: ftlTopIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.14s forwards; }
+    .ftl-mid { transform-box: fill-box; transform-origin: left center; opacity: 0; animation: ftlMidIn 0.45s cubic-bezier(0.22,1,0.36,1) 0.28s forwards; }
+    .ftl-shadow { opacity: 0; animation: ftlFadeIn 0.35s ease-out 0.42s forwards; }
+    .ftl-dot { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: ftlDotIn 0.5s cubic-bezier(0.34,1.56,0.64,1) 0.4s forwards; }
+    .ftl-pulse { transform-box: fill-box; transform-origin: center; opacity: 0; animation: ftlPulseRing 2.8s ease-out 1.1s infinite; }
+    .ftl-word-fin { opacity: 0; animation: ftlWordFinIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.46s forwards; }
+    .ftl-word-track { opacity: 0; animation: ftlWordTrackIn 0.5s cubic-bezier(0.22,1,0.36,1) 0.58s forwards; }
+    @keyframes ftlStemIn { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes ftlTopIn { from { transform: translateX(-16px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlMidIn { from { transform: translateX(-14px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes ftlDotIn { from { transform: scale(0); } to { transform: scale(1); } }
+    @keyframes ftlWordFinIn { from { transform: translateX(-10px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlWordTrackIn { from { transform: translateX(-8px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes ftlPulseRing { 0% { transform: scale(1); opacity: 0.45; } 75% { transform: scale(2.1); opacity: 0; } 100% { transform: scale(2.1); opacity: 0; } }
+
+    /* Elegant Pulse Dot Loading */
+    @keyframes ftPulseDot {
+      0%, 80%, 100% { transform: scale(0.65); opacity: 0.35; }
+      40% { transform: scale(1.18); opacity: 1; }
+    }
+    .ft-pulse-dot {
+      animation: ftPulseDot 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    .ft-pulse-dot:nth-child(2) { animation-delay: 0.16s; }
+    .ft-pulse-dot:nth-child(3) { animation-delay: 0.32s; }
 
     /* Modal Enter / Exit Animations */
     @keyframes modalIn {
@@ -233,15 +270,35 @@
 </head>
 <body class="bg-[#FAF8F5] dark:bg-[#070908] min-h-screen w-full relative text-[#141A17] dark:text-[#E8ECE9] transition-colors duration-300 overflow-x-clip">
 
-  <!-- Cold Launch Splash Screen (Circular Reveal) -->
+  <!-- Cold Launch Splash Screen (Staggered SVG + Soft Circular Reveal) -->
   <div id="fintrack-cold-splash" class="fixed inset-0 z-[999999] bg-[#0F5132] flex flex-col items-center justify-center opacity-100 pointer-events-auto">
-    <div id="splash-logo-wrap" class="flex flex-col items-center justify-center logo-breath transition-transform duration-500">
-      <img src="fintrack-logo.svg" onerror="this.onerror=null;this.src='Logo_Fintrack.png'" alt="Fintrack Logo" class="h-28 md:h-36 object-contain drop-shadow-2xl">
+    <div id="splash-logo-wrap" class="flex flex-col items-center justify-center transition-all duration-700 ease-out">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 326 100" class="w-56 sm:w-64 h-auto drop-shadow-2xl" role="img" aria-label="FinTrack Logo">
+        <defs>
+          <linearGradient id="sp-stem-grad" x1="0%" y1="100%" x2="0%" y2="0%"><stop offset="0%" stop-color="#1E40AF"/><stop offset="55%" stop-color="#2563EB"/><stop offset="100%" stop-color="#0284C7"/></linearGradient>
+          <linearGradient id="sp-top-grad" x1="0%" y1="50%" x2="100%" y2="50%"><stop offset="0%" stop-color="#2563EB"/><stop offset="52%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#10B981"/></linearGradient>
+          <linearGradient id="sp-mid-grad" x1="0%" y1="50%" x2="100%" y2="50%"><stop offset="0%" stop-color="#0284C7"/><stop offset="55%" stop-color="#0D9488"/><stop offset="100%" stop-color="#10B981"/></linearGradient>
+          <linearGradient id="sp-dot-grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#34D399"/><stop offset="100%" stop-color="#059669"/></linearGradient>
+          <linearGradient id="sp-shadow" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/><stop offset="100%" stop-color="#0F172A" stop-opacity="0"/></linearGradient>
+        </defs>
+        <g transform="translate(2, 10) scale(0.8)">
+          <path class="ftl-stem" d="M 18 30 L 36 30 L 36 77 A 9 9 0 0 1 18 77 Z" fill="url(#sp-stem-grad)"/>
+          <rect class="ftl-shadow" x="18" y="32" width="18" height="8" fill="url(#sp-shadow)"/>
+          <rect class="ftl-shadow" x="18" y="61" width="18" height="7" fill="url(#sp-shadow)"/>
+          <path class="ftl-top" d="M 18 32 A 18 18 0 0 1 36 14 L 74 14 A 9 9 0 0 1 74 32 Z" fill="url(#sp-top-grad)"/>
+          <path class="ftl-mid" d="M 18 43 L 49 43 A 9 9 0 0 1 49 61 L 18 61 Z" fill="url(#sp-mid-grad)"/>
+          <g transform="translate(74, 52)">
+            <circle class="ftl-pulse" cx="0" cy="0" r="9" fill="#10B981" opacity="0"/>
+            <circle class="ftl-dot" cx="0" cy="0" r="9" fill="url(#sp-dot-grad)"/>
+          </g>
+        </g>
+        <text x="86" y="69" font-family="'Poppins', system-ui, -apple-system, sans-serif" font-size="52" letter-spacing="-1.6"><tspan class="ftl-word-fin ftl-fin-light" font-weight="800">Fin</tspan><tspan class="ftl-word-track ftl-track-light" font-weight="500">Track</tspan></text>
+      </svg>
     </div>
-    <div class="absolute bottom-16 flex gap-2">
-      <div class="w-2.5 h-2.5 rounded-full bg-[#34D399] animate-bounce" style="animation-delay: 0ms"></div>
-      <div class="w-2.5 h-2.5 rounded-full bg-[#34D399] animate-bounce" style="animation-delay: 150ms"></div>
-      <div class="w-2.5 h-2.5 rounded-full bg-[#34D399] animate-bounce" style="animation-delay: 300ms"></div>
+    <div class="absolute bottom-14 flex items-center gap-2">
+      <span class="ft-pulse-dot w-2.5 h-2.5 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.65)]"></span>
+      <span class="ft-pulse-dot w-2.5 h-2.5 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.65)]"></span>
+      <span class="ft-pulse-dot w-2.5 h-2.5 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.65)]"></span>
     </div>
   </div>
 
@@ -253,13 +310,16 @@
         coldSplash.style.display = 'none';
       } else {
         setTimeout(function () {
-          if (logoWrap) logoWrap.style.transform = 'scale(1.12)';
+          if (logoWrap) {
+            logoWrap.style.transform = 'scale(1.06)';
+            logoWrap.style.opacity = '0.85';
+          }
           coldSplash.classList.add('splash-reveal-exit');
           setTimeout(function () {
             coldSplash.style.display = 'none';
             sessionStorage.setItem('fintrack_cold_splash_shown', 'true');
-          }, 680);
-        }, 1500);
+          }, 860);
+        }, 1650);
       }
     })();
   </script>
@@ -272,22 +332,24 @@
     </div>
   </div>
 
-  <!-- Pull-to-Refresh Indicator -->
+  <!-- Pull-to-Refresh Indicator (Pulse Dots) -->
   <div id="ptr-indicator" class="fixed top-0 left-0 right-0 z-[60] flex justify-center pointer-events-none transition-transform duration-300" style="transform: translateY(-80px);">
-    <div class="mt-4 bg-[#0F5132] text-white dark:bg-[#111613] rounded-full shadow-lg p-2.5 flex items-center justify-center border border-emerald-400/30">
-      <div class="coin-spinner w-8 h-8 rounded-full bg-[#10B981] text-[#070908] shadow-sm flex items-center justify-center border-2 border-white/50">
-        <span class="font-extrabold text-[10px]">Rp</span>
-      </div>
+    <div class="mt-4 bg-white/95 dark:bg-[#111613]/95 rounded-full shadow-lg px-4 py-3 flex items-center justify-center gap-1.5 border border-stone-200/80 dark:border-emerald-400/25 backdrop-blur-md">
+      <span class="ft-pulse-dot w-2 h-2 rounded-full bg-[#0F5132] dark:bg-emerald-400 dark:shadow-[0_0_8px_rgba(52,211,153,0.6)]"></span>
+      <span class="ft-pulse-dot w-2 h-2 rounded-full bg-[#0D9488] dark:bg-emerald-300 dark:shadow-[0_0_8px_rgba(52,211,153,0.6)]"></span>
+      <span class="ft-pulse-dot w-2 h-2 rounded-full bg-[#10B981] dark:bg-teal-300 dark:shadow-[0_0_8px_rgba(52,211,153,0.6)]"></span>
     </div>
   </div>
 
-  <!-- Global Loading Overlay -->
-  <div id="loading-overlay" class="fixed inset-0 z-[10000] flex items-center justify-center bg-[#FAF8F5]/90 dark:bg-[#070908]/90 backdrop-blur-xl transition-opacity duration-500 opacity-100">
-    <div class="flex flex-col items-center gap-4">
-      <div class="coin-spinner w-16 h-16 rounded-full bg-gradient-to-tr from-[#10B981] to-[#0F5132] shadow-[0_10px_30px_rgba(16,185,129,0.35)] flex items-center justify-center border-4 border-emerald-300/40">
-        <span class="text-white font-bold text-2xl">Rp</span>
+  <!-- Global Loading Overlay (Theme-Adaptive Pulse Dots) -->
+  <div id="loading-overlay" class="fixed inset-0 z-[10000] flex items-center justify-center bg-[#FAF8F5]/85 dark:bg-[#070908]/88 backdrop-blur-xl transition-opacity duration-500 opacity-100">
+    <div class="flex flex-col items-center gap-4 px-8 py-6 rounded-[28px] bg-white/90 dark:bg-[#111613]/90 border border-stone-200/80 dark:border-emerald-500/20 shadow-[0_20px_50px_rgba(15,81,50,0.12)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
+      <div class="flex items-center justify-center gap-2.5 h-8">
+        <span class="ft-pulse-dot w-3.5 h-3.5 rounded-full bg-[#0F5132] dark:bg-[#34D399] dark:shadow-[0_0_14px_rgba(52,211,153,0.75)]"></span>
+        <span class="ft-pulse-dot w-3.5 h-3.5 rounded-full bg-[#0D9488] dark:bg-[#10B981] dark:shadow-[0_0_14px_rgba(16,185,129,0.75)]"></span>
+        <span class="ft-pulse-dot w-3.5 h-3.5 rounded-full bg-[#10B981] dark:bg-[#6EE7B7] dark:shadow-[0_0_14px_rgba(110,231,183,0.75)]"></span>
       </div>
-      <p id="loading-text" class="text-xs font-bold text-[#0F5132] dark:text-emerald-400 tracking-widest uppercase animate-pulse lang-custom" data-id="Menyiapkan Data..." data-en="Preparing Data...">Menyiapkan Data...</p>
+      <p id="loading-text" class="text-[11px] font-extrabold text-[#0F5132] dark:text-emerald-300 tracking-[0.2em] uppercase lang-custom" data-id="Menyiapkan Data..." data-en="Preparing Data...">Menyiapkan Data...</p>
     </div>
   </div>
 
@@ -295,8 +357,28 @@
   <section id="login-page" class="fixed inset-0 z-[100] flex flex-col justify-center items-center px-6 py-6 bg-[#FAF8F5] dark:bg-[#070908] hidden-page overflow-y-auto">
     <div class="w-full max-w-md space-y-6 my-auto">
       <div class="text-center flex flex-col items-center">
-        <img src="fintrack-logo.svg" onerror="this.onerror=null;this.src='Logo_Fintrack.png'" alt="Fintrack Logo" class="h-16 md:h-20 mb-2 object-contain drop-shadow-sm transition-transform">
-        <p class="text-xs text-stone-500 dark:text-stone-400 font-semibold mt-1" data-i18n="app-desc">Enterprise Wealth Management</p>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 326 100" class="w-48 sm:w-52 h-auto mb-2 drop-shadow-sm" role="img" aria-label="FinTrack Logo">
+          <defs>
+            <linearGradient id="lg-stem-grad" x1="0%" y1="100%" x2="0%" y2="0%"><stop offset="0%" stop-color="#1E40AF"/><stop offset="55%" stop-color="#2563EB"/><stop offset="100%" stop-color="#0284C7"/></linearGradient>
+            <linearGradient id="lg-top-grad" x1="0%" y1="50%" x2="100%" y2="50%"><stop offset="0%" stop-color="#2563EB"/><stop offset="52%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#10B981"/></linearGradient>
+            <linearGradient id="lg-mid-grad" x1="0%" y1="50%" x2="100%" y2="50%"><stop offset="0%" stop-color="#0284C7"/><stop offset="55%" stop-color="#0D9488"/><stop offset="100%" stop-color="#10B981"/></linearGradient>
+            <linearGradient id="lg-dot-grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#34D399"/><stop offset="100%" stop-color="#059669"/></linearGradient>
+            <linearGradient id="lg-shadow" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#0F172A" stop-opacity="0.28"/><stop offset="100%" stop-color="#0F172A" stop-opacity="0"/></linearGradient>
+          </defs>
+          <g transform="translate(2, 10) scale(0.8)">
+            <path class="ftl-stem" d="M 18 30 L 36 30 L 36 77 A 9 9 0 0 1 18 77 Z" fill="url(#lg-stem-grad)"/>
+            <rect class="ftl-shadow" x="18" y="32" width="18" height="8" fill="url(#lg-shadow)"/>
+            <rect class="ftl-shadow" x="18" y="61" width="18" height="7" fill="url(#lg-shadow)"/>
+            <path class="ftl-top" d="M 18 32 A 18 18 0 0 1 36 14 L 74 14 A 9 9 0 0 1 74 32 Z" fill="url(#lg-top-grad)"/>
+            <path class="ftl-mid" d="M 18 43 L 49 43 A 9 9 0 0 1 49 61 L 18 61 Z" fill="url(#lg-mid-grad)"/>
+            <g transform="translate(74, 52)">
+              <circle class="ftl-pulse" cx="0" cy="0" r="9" fill="#10B981" opacity="0"/>
+              <circle class="ftl-dot" cx="0" cy="0" r="9" fill="url(#lg-dot-grad)"/>
+            </g>
+          </g>
+          <text x="86" y="69" font-family="'Poppins', system-ui, -apple-system, sans-serif" font-size="52" letter-spacing="-1.6"><tspan class="ftl-word-fin ftl-fin-theme" font-weight="800">Fin</tspan><tspan class="ftl-word-track ftl-track-theme" font-weight="500">Track</tspan></text>
+        </svg>
+        <p class="text-xs text-stone-500 dark:text-stone-400 font-semibold mt-0.5" data-i18n="app-desc">Enterprise Wealth Management</p>
       </div>
       <div class="bg-white dark:bg-[#111613] p-6 sm:p-7 rounded-[32px] shadow-xl border border-stone-200/80 dark:border-stone-800 space-y-4">
         <!-- Auth Mode Switcher -->
@@ -389,9 +471,9 @@
     <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:my-6 lg:h-[calc(100vh-3rem)] bg-[#0E1310] dark:bg-[#0D120F] rounded-[32px] p-5 text-white border border-white/10 shadow-2xl justify-between">
       <div class="space-y-6">
         <div class="flex items-center gap-3 px-2 pt-1">
-          <img src="fintrack-logo.svg" onerror="this.onerror=null;this.src='Logo_Fintrack.png'" alt="Fintrack" class="w-9 h-9 object-contain">
+          <img src="fintrack-display-logo.svg" onerror="this.onerror=null;this.src='Display_Logo.png'" alt="Fintrack" class="w-10 h-10 rounded-xl object-contain shrink-0 shadow-sm">
           <div>
-            <p class="text-base font-black tracking-tight text-white leading-none">Fintrack</p>
+            <p class="text-base font-black tracking-tight text-white leading-none">Fin<span class="text-[#2DD4BF] font-semibold">Track</span></p>
             <p class="text-[10px] font-semibold text-emerald-400 mt-1">Enterprise V3.0</p>
           </div>
         </div>
