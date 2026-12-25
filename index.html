@@ -280,7 +280,7 @@
 
           <div>
             <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="Nama Lengkap / Panggilan" data-en="Full Name / Nickname">Nama Lengkap / Panggilan</label>
-            <input type="text" id="reg-name" placeholder="mis. Ibu / Budi" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-semibold bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+            <input type="text" id="reg-name" placeholder="mis. Ibu / Budi" class="lang-custom w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-semibold bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition" data-id="mis. Ibu / Budi" data-en="e.g., Mom / John">
           </div>
           <div>
             <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block" data-i18n="lbl-email">Email Address</label>
@@ -289,11 +289,11 @@
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block" data-i18n="lbl-pass">Password</label>
-              <input type="password" id="reg-password" placeholder="Min. 6" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+              <input type="password" id="reg-password" placeholder="Min. 6" class="lang-custom w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition" data-id="Min. 6 karakter" data-en="Min. 6 chars">
             </div>
             <div>
               <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="Konfirmasi" data-en="Confirm">Konfirmasi</label>
-              <input type="password" id="reg-password-confirm" placeholder="Ulangi" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+              <input type="password" id="reg-password-confirm" placeholder="Ulangi" class="lang-custom w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition" data-id="Ulangi password" data-en="Repeat password">
             </div>
           </div>
 
@@ -304,7 +304,7 @@
 
           <div id="reg-pin-box" class="hidden">
             <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="PIN Pendaftaran Admin" data-en="Admin Registration PIN">PIN Pendaftaran Admin</label>
-            <input type="password" id="reg-admin-pin" placeholder="Masukkan PIN Rahasia" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-mono bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+            <input type="password" id="reg-admin-pin" placeholder="Masukkan PIN Rahasia" class="lang-custom w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-mono bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition" data-id="Masukkan PIN Rahasia" data-en="Enter Secret PIN">
           </div>
 
           <div class="grid grid-cols-2 gap-2.5 pt-1 border-t border-stone-100 dark:border-stone-800">
@@ -367,7 +367,7 @@
       </div>
 
       <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-stone-400">Quick Actions</p>
+        <p class="text-[10px] font-bold uppercase tracking-wider text-stone-400 lang-custom" data-id="Aksi Cepat" data-en="Quick Actions">Quick Actions</p>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="openModal('modal-trx', 'INFLOW')" class="py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-bold transition" data-i18n="qm-topup">Top up</button>
           <button type="button" onclick="openModal('modal-trx', 'OUTFLOW')" class="py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-bold transition" data-i18n="qm-pay">Pay</button>
@@ -573,7 +573,7 @@
           <span id="dtl-tanggal" class="text-xs font-bold text-stone-700 dark:text-stone-300"></span>
         </div>
         <div class="space-y-1.5">
-          <p class="text-[10px] font-bold text-stone-400 uppercase tracking-wider px-1" id="dtl-desc-label">Keterangan</p>
+          <p class="text-[10px] font-bold text-stone-400 uppercase tracking-wider px-1 lang-custom" id="dtl-desc-label" data-id="Keterangan" data-en="Description">Keterangan</p>
           <div class="bg-[#FAF8F5] dark:bg-[#161D19] p-3.5 rounded-2xl border border-stone-200/70 dark:border-stone-800">
             <p id="dtl-keterangan" class="text-xs font-medium text-stone-600 dark:text-stone-300 leading-relaxed min-h-[28px]"></p>
           </div>
@@ -636,7 +636,7 @@
         </div>
 
         <div class="space-y-1">
-          <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1">Keterangan</label>
+          <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Keterangan" data-en="Description">Keterangan</label>
           <input type="text" id="form-trx-desc" data-i18n="ph-desc" placeholder="What is this for?" class="w-full p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold text-stone-800 dark:text-white focus:border-[#0F5132] dark:focus:border-emerald-400 transition">
         </div>
 
@@ -711,7 +711,7 @@
           </div>
         </div>
         <div class="space-y-1">
-          <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1">Catatan</label>
+          <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Catatan" data-en="Notes">Catatan</label>
           <input type="text" id="form-tf-desc" data-i18n="ph-tf-desc" placeholder="Additional Notes (Optional)" class="w-full p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white focus:border-[#0F5132] transition">
         </div>
         <button type="button" id="btn-tf-submit" onclick="submitTransfer()" class="w-full bg-[#0F5132] hover:bg-[#0B3F27] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#070908] py-3.5 rounded-xl font-extrabold text-xs transition shadow-lg mt-2" data-i18n="btn-send">Send Funds</button>
@@ -738,7 +738,7 @@
           </div>
         </div>
         <div class="space-y-1">
-          <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1">Nama Layanan</label>
+          <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Nama Layanan" data-en="Service Name">Nama Layanan</label>
           <input type="text" id="form-rec-name" data-i18n="ph-rec-name" placeholder="Service Name (e.g., Netflix)" class="w-full p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white focus:border-[#0F5132] transition">
         </div>
         <div class="grid grid-cols-2 gap-3">
@@ -879,17 +879,17 @@
 
         <div class="space-y-1">
           <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Nama Akun / Bank" data-en="Account / Bank Name">Nama Akun / Bank</label>
-          <input type="text" id="form-acc-name" placeholder="mis. Bank BCA, GoPay, Uang Tunai" class="w-full p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white focus:border-[#0F5132] transition">
+          <input type="text" id="form-acc-name" placeholder="mis. Bank BCA, GoPay, Uang Tunai" class="lang-custom w-full p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white focus:border-[#0F5132] transition" data-id="mis. Bank BCA, GoPay, Uang Tunai" data-en="e.g., Bank BCA, PayPal, Cash">
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
             <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Atas Nama" data-en="Account Holder">Atas Nama</label>
-            <input type="text" id="form-acc-holder" placeholder="Opsional" class="w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white">
+            <input type="text" id="form-acc-holder" placeholder="Opsional" class="lang-custom w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white" data-id="Opsional" data-en="Optional">
           </div>
           <div class="space-y-1">
             <label class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="No. Rekening / HP" data-en="Account Number">No. Rekening / HP</label>
-            <input type="text" id="form-acc-number" placeholder="Opsional" class="w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white">
+            <input type="text" id="form-acc-number" placeholder="Opsional" class="lang-custom w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs font-semibold dark:text-white" data-id="Opsional" data-en="Optional">
           </div>
         </div>
 
@@ -903,7 +903,7 @@
             <input type="checkbox" id="form-acc-record-adj" class="rounded text-[#0F5132] focus:ring-0">
             <span class="text-[11px] font-bold text-stone-700 dark:text-stone-300 lang-custom" data-id="Catat selisih saldo sebagai transaksi penyesuaian" data-en="Record balance difference as adjustment transaction">Catat selisih saldo sebagai transaksi penyesuaian</span>
           </label>
-          <input type="text" id="form-acc-adj-note" placeholder="Catatan penyesuaian (opsional)" class="w-full p-2.5 rounded-xl bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white">
+          <input type="text" id="form-acc-adj-note" placeholder="Catatan penyesuaian (opsional)" class="lang-custom w-full p-2.5 rounded-xl bg-white dark:bg-[#111613] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white" data-id="Catatan penyesuaian (opsional)" data-en="Adjustment note (optional)">
         </div>
 
         <button type="button" id="btn-save-account" onclick="submitAccountForm()" class="w-full bg-[#0F5132] hover:bg-[#0B3F27] dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#070908] py-3.5 rounded-xl font-extrabold text-xs transition shadow-lg mt-1">
@@ -1320,7 +1320,7 @@
         </div>
         <div class="space-y-2">
           <div class="flex items-center justify-between px-1">
-            <p class="text-[10px] font-bold text-stone-400 uppercase tracking-wider" id="lbl-market-stats-title">Statistik Pasar &amp; Imbal Hasil</p>
+            <p class="text-[10px] font-bold text-stone-400 uppercase tracking-wider lang-custom" id="lbl-market-stats-title" data-id="Statistik Pasar & Imbal Hasil" data-en="Market Stats & Return">Statistik Pasar &amp; Imbal Hasil</p>
             <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 lang-custom" data-id="Grafik Simulasi" data-en="Simulated Chart">Grafik Simulasi</span>
           </div>
           <div class="bg-[#FAF8F5] dark:bg-[#161D19] p-4 rounded-2xl border border-stone-200/70 dark:border-stone-800 space-y-3 divide-y divide-stone-200/60 dark:divide-stone-800">
@@ -1329,11 +1329,11 @@
               <span id="det-aset-return" class="text-xs font-bold privacy-mask">Rp 0 (0%)</span>
             </div>
             <div class="flex justify-between items-center pt-3 py-1">
-              <span class="text-xs text-stone-500 font-medium" id="lbl-mktcap-text">Kapitalisasi Pasar</span>
+              <span class="text-xs text-stone-500 font-medium lang-custom" id="lbl-mktcap-text" data-id="Kapitalisasi Pasar" data-en="Market Cap">Kapitalisasi Pasar</span>
               <span id="det-aset-mktcap" class="text-xs font-bold text-stone-800 dark:text-stone-200 privacy-mask">Rp 0</span>
             </div>
             <div class="flex justify-between items-center pt-3 py-1">
-              <span class="text-xs text-stone-500 font-medium" id="lbl-volume-text">Volume (24j)</span>
+              <span class="text-xs text-stone-500 font-medium lang-custom" id="lbl-volume-text" data-id="Volume (24j)" data-en="Volume (24h)">Volume (24j)</span>
               <span id="det-aset-vol" class="text-xs font-bold text-stone-800 dark:text-stone-200 privacy-mask">Rp 0</span>
             </div>
           </div>
@@ -1405,7 +1405,7 @@
               <p id="settings-invite-code" class="text-sm font-black font-mono text-[#0F5132] dark:text-emerald-300 tracking-wider">-</p>
             </div>
             <div class="flex gap-1.5">
-              <button type="button" onclick="copyInviteCode(false)" class="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#161D19] border border-stone-200 dark:border-stone-800 text-[10px] font-bold text-stone-700 dark:text-stone-200">Kode</button>
+              <button type="button" onclick="copyInviteCode(false)" class="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#161D19] border border-stone-200 dark:border-stone-800 text-[10px] font-bold text-stone-700 dark:text-stone-200 lang-custom" data-id="Kode" data-en="Code">Kode</button>
               <button type="button" onclick="copyInviteCode(true)" class="px-2.5 py-1.5 rounded-xl bg-[#0F5132] dark:bg-emerald-500 text-white dark:text-[#070908] text-[10px] font-bold">Link</button>
             </div>
           </div>
@@ -1414,8 +1414,8 @@
 
         <div class="pt-3 border-t border-stone-100 dark:border-stone-800 space-y-2.5">
           <p class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Keamanan Akun (Ubah Password)" data-en="Account Security (Change Password)">Keamanan Akun (Ubah Password)</p>
-          <input type="password" id="form-old-pass" placeholder="Password Saat Ini" class="w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white">
-          <input type="password" id="form-new-pass" placeholder="Password Baru (min. 6 karakter)" class="w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white">
+          <input type="password" id="form-old-pass" placeholder="Password Saat Ini" class="lang-custom w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white" data-id="Password Saat Ini" data-en="Current Password">
+          <input type="password" id="form-new-pass" placeholder="Password Baru (min. 6 karakter)" class="lang-custom w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white" data-id="Password Baru (min. 6 karakter)" data-en="New Password (min. 6 chars)">
           <button type="button" id="btn-change-pass" onclick="changePasswordAction()" class="w-full bg-[#EDF5F0] hover:bg-[#DFECE4] dark:bg-emerald-500/15 text-[#0F5132] dark:text-emerald-300 border border-[#0F5132]/20 dark:border-emerald-500/20 py-3 rounded-xl font-bold text-xs transition">
             <span class="lang-custom" data-id="Perbarui Password" data-en="Update Password">Perbarui Password</span>
           </button>

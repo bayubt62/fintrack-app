@@ -1458,7 +1458,7 @@
 
           <div class="flex items-end justify-between relative z-10">
             <div>
-              <p class="text-[10px] font-bold uppercase tracking-wider text-white/60">Available Balance</p>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-white/60">${currentLang === 'id' ? 'Saldo Tersedia' : 'Available Balance'}</p>
               <p class="text-xl font-black tracking-tight text-white privacy-mask mt-0.5" data-value="${acc.nominal}">${isPrivate ? '••••••••' : toRp(acc.nominal)}</p>
             </div>
             <div class="w-9 h-6 rounded-md bg-gradient-to-br from-amber-200/80 to-amber-400/60 border border-amber-100/40 flex items-center justify-center opacity-85">
@@ -2344,7 +2344,7 @@
     const payLabel = currentLang === 'id' ? 'Bayar' : 'Pay';
     itemsBox.innerHTML = alerts.map((a, idx) => {
       const tag = a.days < 0
-        ? `<span class="text-red-600 dark:text-red-400 font-extrabold">${currentLang === 'id' ? 'Terlambat' : 'Late'} ${Math.abs(a.days)}h</span>`
+        ? `<span class="text-red-600 dark:text-red-400 font-extrabold">${currentLang === 'id' ? `Terlambat ${Math.abs(a.days)}h` : `Late ${Math.abs(a.days)}d`}</span>`
         : a.days === 0
           ? `<span class="text-amber-700 dark:text-amber-300 font-extrabold">${currentLang === 'id' ? 'Hari Ini' : 'Today'}</span>`
           : `<span class="text-amber-700 dark:text-amber-300 font-bold">H-${a.days}</span>`;
@@ -3351,7 +3351,7 @@
       });
     }
 
-    walletContainer.innerHTML = walletHtml || `<p class="text-center text-xs text-stone-400 italic py-2">Belum ada dompet investasi.</p>`;
+    walletContainer.innerHTML = walletHtml || `<p class="text-center text-xs text-stone-400 italic py-2">${currentLang === 'id' ? 'Belum ada dompet investasi.' : 'No investment wallets yet.'}</p>`;
     assetContainer.innerHTML = assetHtml || `<p class="text-center text-xs text-stone-400 italic py-4 bg-white dark:bg-[#111613] rounded-2xl border border-stone-200/70 dark:border-stone-800">${t('no-asset')}</p>`;
 
     renderGoals();
@@ -3360,7 +3360,7 @@
     const goals = (appData.M_Goals || []).filter(g => (getProp(g, 'Status') || 'ACTIVE').toString().toUpperCase() !== 'COMPLETED');
     let totalGoalSavings = goals.reduce((s, g) => s + extractNumber(getProp(g, 'Terkumpul')), 0);
     if (totalGoalSavings > 0) {
-      labels.push('Tabungan Target');
+      labels.push(currentLang === 'id' ? 'Tabungan Target' : 'Savings Goals');
       dataValues.push(totalGoalSavings);
     }
     if (rdnBalance > 0) {
@@ -3389,7 +3389,7 @@
       portoChartInstance = new Chart(ctx, {
         type: 'doughnut',
         data: {
-          labels: labels.length > 0 ? labels : ['Kosong'],
+          labels: labels.length > 0 ? labels : [currentLang === 'id' ? 'Kosong' : 'Empty'],
           datasets: [{
             data: dataValues.length > 0 ? dataValues : [1],
             backgroundColor: dataValues.length > 0 ? CHART_PALETTE : [isDark ? '#1E2722' : '#E7E5E4'],
@@ -4056,7 +4056,7 @@
       myChartInstance = new Chart(document.getElementById('categoryChart').getContext('2d'), {
         type: 'doughnut',
         data: {
-          labels: sortedCategories.length > 0 ? sortedCategories.map(c => c.name) : ['Kosong'],
+          labels: sortedCategories.length > 0 ? sortedCategories.map(c => c.name) : [currentLang === 'id' ? 'Kosong' : 'Empty'],
           datasets: [{
             data: sortedCategories.length > 0 ? sortedCategories.map(c => c.total) : [1],
             backgroundColor: sortedCategories.length > 0 ? CHART_PALETTE : [isDark ? '#1E2722' : '#E7E5E4'],
@@ -4806,6 +4806,9 @@
     if (codeEl) codeEl.innerText = familyInfo.inviteCode || '-';
     if (listEl) {
       const members = Array.isArray(familyInfo.members) ? familyInfo.members : [];
+      const selfLabel = currentLang === 'id' ? 'Anda' : 'You';
+      const enableLabel = currentLang === 'id' ? 'Aktifkan' : 'Enable';
+      const disableLabel = currentLang === 'id' ? 'Nonaktifkan' : 'Disable';
       listEl.innerHTML = members.map((m, idx) => {
         const isSelf = m.email && sessionEmail && m.email.toLowerCase() === sessionEmail.toLowerCase();
         const isDis = m.status === 'DISABLED';
@@ -4815,9 +4818,9 @@
               <p class="text-xs font-bold text-stone-800 dark:text-stone-200 truncate">${escapeHtml(m.name)} ${m.role === 'ADMIN' ? '<span class="text-[9px] text-emerald-600 dark:text-emerald-400">(Admin)</span>' : ''}</p>
               <p class="text-[10px] text-stone-400 truncate">${escapeHtml(m.email)}</p>
             </div>
-            ${isSelf ? `<span class="text-[9px] font-bold text-stone-400">Anda</span>` : `
+            ${isSelf ? `<span class="text-[9px] font-bold text-stone-400">${selfLabel}</span>` : `
               <button type="button" onclick="toggleMemberStatusAction('${escapeHtml(m.email)}')" class="px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${isDis ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400'}">
-                ${isDis ? 'Aktifkan' : 'Nonaktifkan'}
+                ${isDis ? enableLabel : disableLabel}
               </button>`}
           </div>`;
       }).join('');
