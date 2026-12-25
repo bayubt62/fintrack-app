@@ -1239,6 +1239,10 @@
       </div>
       <div class="space-y-4 max-h-[65vh] overflow-y-auto pr-1 custom-scrollbar">
         <p class="text-xs text-stone-500 dark:text-stone-400 px-0.5" data-i18n="txt-export-desc">Lihat dan download mutasi rekening kamu yang tersedia.</p>
+        <div id="export-pdf-member-box" class="hidden bg-[#FAF8F5] dark:bg-[#161D19] p-3.5 rounded-xl border border-stone-200/70 dark:border-stone-800">
+          <label class="text-[9px] text-stone-400 block mb-1 font-bold uppercase lang-custom" data-id="Anggota Keluarga" data-en="Family Member">Anggota Keluarga</label>
+          <select id="export-pdf-member" onchange="onExportMemberChange()" class="w-full bg-transparent outline-none text-xs font-bold text-[#0F5132] dark:text-emerald-400 cursor-pointer"></select>
+        </div>
         <div class="bg-[#FAF8F5] dark:bg-[#161D19] p-3.5 rounded-xl border border-stone-200/70 dark:border-stone-800">
           <label class="text-[9px] text-stone-400 block mb-1 font-bold uppercase lang-custom" data-id="Rekening Pilihan" data-en="Select Account">Rekening Pilihan</label>
           <select id="export-pdf-account" class="w-full bg-transparent outline-none text-xs font-bold text-[#0F5132] dark:text-emerald-400 cursor-pointer"></select>
@@ -1321,7 +1325,7 @@
         <div class="space-y-2">
           <div class="flex items-center justify-between px-1">
             <p class="text-[10px] font-bold text-stone-400 uppercase tracking-wider lang-custom" id="lbl-market-stats-title" data-id="Statistik Pasar & Imbal Hasil" data-en="Market Stats & Return">Statistik Pasar &amp; Imbal Hasil</p>
-            <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 lang-custom" data-id="Grafik Simulasi" data-en="Simulated Chart">Grafik Simulasi</span>
+            <span id="chart-source-badge" class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 lang-custom" data-id="Grafik Simulasi" data-en="Simulated Chart">Grafik Simulasi</span>
           </div>
           <div class="bg-[#FAF8F5] dark:bg-[#161D19] p-4 rounded-2xl border border-stone-200/70 dark:border-stone-800 space-y-3 divide-y divide-stone-200/60 dark:divide-stone-800">
             <div class="flex justify-between items-center py-1">
@@ -1413,6 +1417,19 @@
         </div>
 
         <div class="pt-3 border-t border-stone-100 dark:border-stone-800 space-y-2.5">
+          <p class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Kategori Kustom" data-en="Custom Categories">Kategori Kustom</p>
+          <div class="flex gap-2">
+            <select id="form-cat-type" class="p-2.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 text-xs font-bold text-stone-700 dark:text-stone-200 outline-none">
+              <option value="OUTFLOW" class="lang-custom" data-id="Keluar" data-en="Expense">Keluar</option>
+              <option value="INFLOW" class="lang-custom" data-id="Masuk" data-en="Income">Masuk</option>
+            </select>
+            <input type="text" id="form-cat-name" placeholder="mis. Pendidikan" class="lang-custom flex-1 min-w-0 p-2.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white" data-id="Nama kategori baru" data-en="New category name">
+            <button type="button" id="btn-add-cat" onclick="addCategoryAction()" class="px-3 py-2.5 rounded-xl bg-[#0F5132] dark:bg-emerald-500 text-white dark:text-[#070908] text-xs font-bold shrink-0">+</button>
+          </div>
+          <div id="settings-custom-categories-list" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="pt-3 border-t border-stone-100 dark:border-stone-800 space-y-2.5">
           <p class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Keamanan Akun (Ubah Password)" data-en="Account Security (Change Password)">Keamanan Akun (Ubah Password)</p>
           <input type="password" id="form-old-pass" placeholder="Password Saat Ini" class="lang-custom w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white" data-id="Password Saat Ini" data-en="Current Password">
           <input type="password" id="form-new-pass" placeholder="Password Baru (min. 6 karakter)" class="lang-custom w-full p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 outline-none text-xs dark:text-white" data-id="Password Baru (min. 6 karakter)" data-en="New Password (min. 6 chars)">
@@ -1421,11 +1438,15 @@
           </button>
         </div>
 
-        <div class="pt-3 border-t border-stone-100 dark:border-stone-800 grid grid-cols-2 gap-2.5">
-          <button type="button" onclick="exportBackupJSON()" class="w-full bg-[#FAF8F5] hover:bg-stone-100 dark:bg-[#161D19] text-stone-700 dark:text-stone-200 border border-stone-200/70 dark:border-stone-800 py-3 rounded-xl font-bold text-xs transition">
+        <div class="pt-3 border-t border-stone-100 dark:border-stone-800 grid grid-cols-3 gap-2">
+          <button type="button" onclick="exportBackupJSON()" class="w-full bg-[#FAF8F5] hover:bg-stone-100 dark:bg-[#161D19] text-stone-700 dark:text-stone-200 border border-stone-200/70 dark:border-stone-800 py-3 rounded-xl font-bold text-[11px] transition">
             <span class="lang-custom" data-id="Backup .JSON" data-en="Backup .JSON">Backup .JSON</span>
           </button>
-          <button type="button" onclick="exportTransactionsCSV()" class="w-full bg-[#FAF8F5] hover:bg-stone-100 dark:bg-[#161D19] text-stone-700 dark:text-stone-200 border border-stone-200/70 dark:border-stone-800 py-3 rounded-xl font-bold text-xs transition">
+          <input type="file" id="restore-json-input" accept="application/json,.json" class="hidden" onchange="importBackupJSON(event)">
+          <button type="button" onclick="document.getElementById('restore-json-input').click()" class="w-full bg-[#FAF8F5] hover:bg-stone-100 dark:bg-[#161D19] text-stone-700 dark:text-stone-200 border border-stone-200/70 dark:border-stone-800 py-3 rounded-xl font-bold text-[11px] transition">
+            <span class="lang-custom" data-id="Restore .JSON" data-en="Restore .JSON">Restore .JSON</span>
+          </button>
+          <button type="button" onclick="exportTransactionsCSV()" class="w-full bg-[#FAF8F5] hover:bg-stone-100 dark:bg-[#161D19] text-stone-700 dark:text-stone-200 border border-stone-200/70 dark:border-stone-800 py-3 rounded-xl font-bold text-[11px] transition">
             <span class="lang-custom" data-id="Export .CSV" data-en="Export .CSV">Export .CSV</span>
           </button>
         </div>

@@ -19,7 +19,8 @@ const DEFAULT_SCHEMAS = {
   'M_Debt': ['Email', 'ID_Debt', 'Tipe', 'Kontak', 'Nominal_Awal', 'Sisa', 'Status'],
   'M_Goals': ['Email', 'ID_Goal', 'Nama_Goal', 'Target', 'Terkumpul', 'Tenggat_Waktu', 'Status'],
   'M_Portofolio': ['Email', 'ID_Aset', 'Simbol', 'Jumlah', 'Harga_Beli', 'Harga_Saat_Ini', 'Jenis_Aset', 'Mata_Uang'],
-  'M_Budget': ['Email', 'ID_Budget', 'Kategori', 'Batas_Bulanan']
+  'M_Budget': ['Email', 'ID_Budget', 'Kategori', 'Batas_Bulanan'],
+  'M_Kategori': ['Email', 'ID_Kategori', 'Tipe', 'Nama_Kategori']
 };
 
 // ============================================================================
@@ -109,7 +110,7 @@ function doPost(e) {
 
     switch (action) {
       case 'getData':
-        return response(getUserData(email));
+        return response(getUserData(email, res.year));
       case 'addTransaction':
         return response(addTransaction(res));
       case 'updateTransaction':
@@ -120,10 +121,18 @@ function doPost(e) {
         return response(deleteTransaction(res));
       case 'changePassword':
         return response(changePassword(res));
+      case 'resetMemberPassword':
+        return response(resetMemberPassword(res));
       case 'regenerateInviteCode':
         return response(regenerateInviteCode(email));
       case 'toggleMemberStatus':
         return response(toggleMemberStatus(res));
+      case 'addCategory':
+        return response(addCategory(res));
+      case 'deleteCategory':
+        return response(deleteCategory(res));
+      case 'restoreBackup':
+        return response(restoreBackup(res));
       case 'saveBudget':
         return response(saveBudget(res));
       case 'deleteBudget':
@@ -546,6 +555,47 @@ function toggleMemberStatus(payload) {
   return { status: 'error', message: 'Anggota tidak ditemukan.' };
 }
 
+function resetMemberPassword(payload) {
+  const adminEmail = payload.email.toLowerCase();
+  const memberEmail = (payload.memberEmail || '').toString().trim().toLowerCase();
+  if (!memberEmail || memberEmail === adminEmail) {
+    return { status: 'error', message: 'Target anggota tidak valid.' };
+  }
+  const sheet = getSS().getSheetByName('M_User');
+  if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
+  ensureUserSchemaHeaders(sheet);
+  const data = sheet.getDataRange().getValues();
+
+  let adminFam = '';
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0] || '').toString().trim().toLowerCase() === adminEmail &&
+        (data[i][3] || '').toString().trim().toUpperCase() === 'ADMIN') {
+      adminFam = (data[i][4] || '').toString().trim();
+      break;
+    }
+  }
+  if (!adminFam) return { status: 'error', message: 'Akses ditolak.' };
+
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0] || '').toString().trim().toLowerCase() === memberEmail &&
+        (data[i][4] || '').toString().trim() === adminFam &&
+        (data[i][3] || '').toString().trim().toUpperCase() !== 'ADMIN') {
+      const tempPass = 'FT-' + Utilities.getUuid().replace(/-/g, '').substring(0, 6).toUpperCase();
+      const newSalt = Utilities.getUuid().replace(/-/g, '').substring(0, 16);
+      sheet.getRange(i + 1, 3).setValue(hashPasswordV3(tempPass, newSalt));
+      try {
+        MailApp.sendEmail({
+          to: data[i][0].toString().trim(),
+          subject: 'Fintrack - Reset Password Sementara',
+          body: 'Halo ' + (data[i][1] || '') + ',\n\nPassword sementara Anda adalah: ' + tempPass + '\nSilakan login dan segera ubah password di menu Pengaturan.'
+        });
+      } catch (e) {}
+      return { status: 'success', tempPassword: tempPass };
+    }
+  }
+  return { status: 'error', message: 'Anggota tidak ditemukan.' };
+}
+
 function loginUser(email, password) {
   const sheet = getSS().getSheetByName('M_User');
   if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
@@ -765,8 +815,9 @@ function updateValasUnits(email, valasSimbol, deltaUnits) {
 // 5. DATA FETCHING (getUserData)
 // ============================================================================
 
-function getUserData(email) {
-  const tables = ['M_Akun', 'T_Transaksi', 'T_Transaksi_Detail', 'M_Goals', 'M_Debt', 'M_Recurring', 'M_Portofolio', 'M_Budget'];
+function getUserData(email, yearFilter) {
+  const tables = ['M_Akun', 'T_Transaksi', 'T_Transaksi_Detail', 'M_Goals', 'M_Debt', 'M_Recurring', 'M_Portofolio', 'M_Budget', 'M_Kategori'];
+  const targetYear = yearFilter && yearFilter !== 'ALL' ? parseInt(yearFilter, 10) : null;
   const targetEmail = email.toLowerCase();
 
   let userRole = 'MEMBER';
@@ -831,7 +882,12 @@ function getUserData(email) {
     const headers = rows.shift();
     const userRows = rows.filter(function (row) {
       const rowEmail = row[0] ? row[0].toString().trim().toLowerCase() : '';
-      return rowEmail && allowedEmails.indexOf(rowEmail) !== -1;
+      if (!rowEmail || allowedEmails.indexOf(rowEmail) === -1) return false;
+      if (targetYear && tableName === 'T_Transaksi' && row[2]) {
+        const d = new Date(row[2]);
+        if (!isNaN(d.getTime()) && d.getFullYear() !== targetYear) return false;
+      }
+      return true;
     });
 
     result.data[tableName] = userRows.map(function (row) {
@@ -2358,4 +2414,145 @@ function processReceiptWithGemini(base64ImageFull, email) {
   }
 
   return { status: 'error', message: 'Gagal memproses nota: ' + lastError };
+}
+
+// ============================================================================
+// 10. CUSTOM CATEGORIES, BACKUP RESTORE & SCHEDULED REMINDERS
+// ============================================================================
+
+function addCategory(payload) {
+  const tipe = (payload.tipe || 'OUTFLOW').toString().trim().toUpperCase();
+  const nama = (payload.nama || '').toString().trim();
+  if ((tipe !== 'INFLOW' && tipe !== 'OUTFLOW') || !nama) {
+    return { status: 'error', message: 'Tipe dan nama kategori wajib diisi.' };
+  }
+  const sheet = getOrCreateSheet('M_Kategori');
+  const data = sheet.getDataRange().getValues();
+  const targetEmail = payload.email.toLowerCase();
+
+  for (let i = 1; i < data.length; i++) {
+    if (
+      data[i][0].toString().trim().toLowerCase() === targetEmail &&
+      data[i][2].toString().trim().toUpperCase() === tipe &&
+      data[i][3].toString().trim().toLowerCase() === nama.toLowerCase()
+    ) {
+      return { status: 'error', message: 'Kategori tersebut sudah ada.' };
+    }
+  }
+  sheet.appendRow([payload.email, generateId("CAT"), tipe, sanitizeSheetText(nama)]);
+  return { status: 'success' };
+}
+
+function deleteCategory(payload) {
+  const idKat = (payload.idKategori || '').toString().trim();
+  const sheet = getSS().getSheetByName('M_Kategori');
+  if (!sheet || !idKat) return { status: 'error', message: 'Kategori tidak ditemukan.' };
+  const data = sheet.getDataRange().getValues();
+  const targetEmail = payload.email.toLowerCase();
+
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0].toString().trim().toLowerCase() === targetEmail && data[i][1].toString().trim() === idKat) {
+      sheet.deleteRow(i + 1);
+      return { status: 'success' };
+    }
+  }
+  return { status: 'error', message: 'Kategori tidak ditemukan.' };
+}
+
+function restoreBackup(payload) {
+  const backup = payload.backup;
+  if (!backup || typeof backup !== 'object') {
+    return { status: 'error', message: 'File backup JSON tidak valid.' };
+  }
+  const userEmail = payload.email;
+  const targetEmailLower = userEmail.toLowerCase();
+  const allowedTables = ['M_Akun', 'T_Transaksi', 'T_Transaksi_Detail', 'M_Goals', 'M_Debt', 'M_Recurring', 'M_Portofolio', 'M_Budget', 'M_Kategori'];
+  let restoredRows = 0;
+
+  allowedTables.forEach(function (tableName) {
+    const rows = backup[tableName];
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    const sheet = getOrCreateSheet(tableName);
+    const headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+    const existingData = sheet.getDataRange().getValues();
+
+    // Kumpulkan ID yang sudah ada untuk mencegah duplikasi saat restore
+    const existingIds = {};
+    for (let i = 1; i < existingData.length; i++) {
+      if (existingData[i][0] && existingData[i][0].toString().trim().toLowerCase() === targetEmailLower && existingData[i][1]) {
+        existingIds[existingData[i][1].toString().trim()] = true;
+      }
+    }
+
+    rows.forEach(function (item) {
+      if (!item || typeof item !== 'object') return;
+      // Hanya restore data milik user itu sendiri (atau data tanpa owner tag)
+      if (item._ownerEmail && item._ownerEmail.toString().trim().toLowerCase() !== targetEmailLower) return;
+      const itemEmail = (item.Email || userEmail).toString().trim().toLowerCase();
+      if (itemEmail !== targetEmailLower) return;
+
+      const idColName = headers[1];
+      const itemId = idColName && item[idColName] ? item[idColName].toString().trim() : '';
+      if (itemId && existingIds[itemId] && tableName !== 'T_Transaksi_Detail') return;
+
+      const newRow = headers.map(function (h, idx) {
+        if (idx === 0) return userEmail;
+        const val = item[h];
+        if (typeof val === 'string') return sanitizeSheetText(val);
+        return val === undefined || val === null ? '' : val;
+      });
+      sheet.appendRow(newRow);
+      if (itemId) existingIds[itemId] = true;
+      restoredRows++;
+    });
+  });
+
+  return { status: 'success', restoredRows: restoredRows };
+}
+
+/**
+ * Jalankan fungsi ini via Google Apps Script Time-Driven Trigger (Harian)
+ * untuk mengirim pengingat email H-1 & hari-H tagihan M_Recurring.
+ */
+function sendDueDateReminders() {
+  const sheet = getSS().getSheetByName('M_Recurring');
+  if (!sheet) return;
+  const rows = sheet.getDataRange().getValues();
+  if (rows.length <= 1) return;
+
+  const today = new Date();
+  const currentDay = today.getDate();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getDate();
+  const byEmail = {};
+
+  for (let i = 1; i < rows.length; i++) {
+    const email = (rows[i][0] || '').toString().trim();
+    const nama = (rows[i][2] || '').toString().trim();
+    const nominal = Number(rows[i][3]) || 0;
+    const dueDay = parseInt(rows[i][5], 10);
+    const akun = (rows[i][6] || '').toString().trim();
+    if (!email || !nama || (dueDay !== currentDay && dueDay !== tomorrow)) continue;
+    if (!byEmail[email]) byEmail[email] = [];
+    byEmail[email].push({
+      nama: nama,
+      nominal: nominal,
+      akun: akun,
+      label: dueDay === currentDay ? 'Hari Ini' : 'Besok (H-1)'
+    });
+  }
+
+  for (const email in byEmail) {
+    const lines = byEmail[email].map(function (it) {
+      return '- ' + it.nama + ' (' + it.label + ') : Rp ' + it.nominal.toLocaleString('id-ID') + ' dari ' + it.akun;
+    }).join('\n');
+    try {
+      MailApp.sendEmail({
+        to: email,
+        subject: 'Fintrack - Pengingat Tagihan Jatuh Tempo',
+        body: 'Berikut daftar tagihan rutin Anda yang segera jatuh tempo:\n\n' + lines + '\n\nSilakan buka Fintrack untuk melakukan pembayaran.'
+      });
+    } catch (e) {
+      Logger.log('Gagal kirim reminder ke ' + email + ': ' + e.toString());
+    }
+  }
 }

@@ -31,6 +31,20 @@
 
   const KATEGORI_INFLOW = ['Gaji & Pemasukan', 'Hasil Usaha', 'Pemberian', 'Dividen', 'Transfer Keluarga', 'Lainnya'];
   const KATEGORI_OUTFLOW = ['Makanan', 'Hiburan', 'Tagihan', 'Tabungan & Investasi', 'Kewajiban & Sosial', 'Transportasi', 'Transfer Keluarga', 'Lainnya'];
+  const OFFLINE_QUEUE_KEY = 'fintrack_offline_queue';
+
+  function getCategoriesForType(type) {
+    const base = type === 'INFLOW' ? [...KATEGORI_INFLOW] : [...KATEGORI_OUTFLOW];
+    (appData.M_Kategori || []).forEach(c => {
+      if (!isOwnRecord(c)) return;
+      const cType = (getProp(c, 'Tipe') || 'OUTFLOW').toString().trim().toUpperCase();
+      const cName = (getProp(c, 'Nama_Kategori', 'Nama') || '').toString().trim();
+      if (cType === type && cName && base.indexOf(cName) === -1) {
+        base.push(cName);
+      }
+    });
+    return base;
+  }
 
   const CHART_PALETTE = [
     '#0F5132', '#10B981', '#059669', '#D97706', '#0284C7',
@@ -999,10 +1013,51 @@
       }
     } catch (e) {
       console.error('apiPost network/parse error:', e);
+      if (payload && payload.action === 'addTransaction' && !payload._fromQueue) {
+        try {
+          const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+          queue.push({ ...payload, _queuedAt: Date.now() });
+          localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+          showToast(currentLang === 'id' ? 'Offline: Transaksi disimpan ke antrean & akan disinkronkan otomatis.' : 'Offline: Transaction queued for auto-sync.', 'info');
+          return true;
+        } catch (qe) {}
+      }
       showToast(currentLang === 'id' ? 'Gagal terhubung ke server.' : 'Network error.', 'error');
       return false;
     } finally {
       showLoading(false);
+    }
+  }
+
+  async function syncOfflineQueue() {
+    if (!navigator.onLine || !sessionEmail || !sessionToken) return;
+    let queue = [];
+    try {
+      queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+    } catch (e) { return; }
+    if (!Array.isArray(queue) || queue.length === 0) return;
+
+    const remaining = [];
+    let syncedCount = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      try {
+        const res = await fetch(getApiUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ ...item, email: sessionEmail, token: sessionToken, _fromQueue: true })
+        });
+        const json = await res.json();
+        if (json.status === 'success') syncedCount++;
+        else remaining.push(item);
+      } catch (e) {
+        remaining.push(item);
+      }
+    }
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+    if (syncedCount > 0) {
+      showToast(currentLang === 'id' ? `${syncedCount} transaksi offline berhasil disinkronkan!` : `${syncedCount} offline transactions synced!`, 'success');
+      await fetchAllData({ silentOverlay: true });
     }
   }
 
@@ -1197,8 +1252,8 @@
       document.getElementById('form-trx-tipe').value = type || 'OUTFLOW';
       if (catSelect) {
         catSelect.innerHTML = '';
-        ((type === 'INFLOW') ? KATEGORI_INFLOW : KATEGORI_OUTFLOW).forEach(opt => {
-          catSelect.innerHTML += `<option value="${opt}">${opt}</option>`;
+        getCategoriesForType(type === 'INFLOW' ? 'INFLOW' : 'OUTFLOW').forEach(opt => {
+          catSelect.innerHTML += `<option value="${escapeHtml(opt)}">${escapeHtml(opt)}</option>`;
         });
       }
       const now = new Date();
@@ -1223,6 +1278,7 @@
       const gasInput = document.getElementById('gas-url-input');
       if (gasInput) gasInput.value = getApiUrl();
       renderFamilySettings();
+      renderCustomCategories();
     }
   };
 
@@ -1821,7 +1877,7 @@
 
     const typeEl = document.getElementById('form-trx-tipe');
     const type = typeEl ? typeEl.value : 'OUTFLOW';
-    const catOptionsList = (type === 'INFLOW' ? KATEGORI_INFLOW : KATEGORI_OUTFLOW);
+    const catOptionsList = getCategoriesForType(type === 'INFLOW' ? 'INFLOW' : 'OUTFLOW');
     const mainCatEl = document.getElementById('form-trx-category');
     const mainCat = (mainCatEl ? mainCatEl.value : null) || catOptionsList[0];
 
@@ -3518,29 +3574,57 @@
     renderMockPriceChart(simbol, liveHarga);
   };
 
-  function renderMockPriceChart(assetName, currentPrice) {
+  async function renderMockPriceChart(assetName, currentPrice) {
     const canvas = document.getElementById('portoChart');
     if (!canvas || typeof Chart === 'undefined') return;
     const ctx = canvas.getContext('2d');
-    if (window.portoChartInstance) window.portoChartInstance.destroy();
+    const badgeEl = document.getElementById('chart-source-badge');
 
-    let points = 20, volatility = 0.02;
+    let points = 24, volatility = 0.02, endpoint = 'histohour', limit = 24;
     switch (window.currentActiveFilter) {
-      case '1H': points = 12; volatility = 0.006; break;
-      case '1D': points = 24; volatility = 0.018; break;
-      case '1W': points = 14; volatility = 0.035; break;
-      case '1M': points = 30; volatility = 0.07; break;
-      case '1Y': points = 52; volatility = 0.18; break;
+      case '1H': points = 12; volatility = 0.006; endpoint = 'histominute'; limit = 60; break;
+      case '1D': points = 24; volatility = 0.018; endpoint = 'histohour'; limit = 24; break;
+      case '1W': points = 14; volatility = 0.035; endpoint = 'histohour'; limit = 168; break;
+      case '1M': points = 30; volatility = 0.07; endpoint = 'histoday'; limit = 30; break;
+      case '1Y': points = 52; volatility = 0.18; endpoint = 'histoday'; limit = 365; break;
     }
-    const mockData = [];
-    let tempPrice = currentPrice;
-    for (let i = 0; i < points; i++) {
-      const change = (Math.random() - 0.48) * volatility;
-      tempPrice = tempPrice * (1 + change);
-      mockData.unshift(tempPrice);
-    }
-    mockData[points - 1] = currentPrice;
 
+    let chartData = null;
+    const jenis = (window.lastAssetData && window.lastAssetData.jenisAset) || '';
+    const isCrypto = jenis === 'Cryptocurrency';
+    if (isCrypto && assetName) {
+      try {
+        const fsym = encodeURIComponent(assetName.replace(/USD|IDR/gi, '').trim().toUpperCase());
+        const tsym = window.currentActiveCurrency === 'USD' ? 'USD' : 'USD';
+        const res = await fetch(`https://min-api.cryptocompare.com/data/v2/${endpoint}?fsym=${fsym}&tsym=${tsym}&limit=${limit}`);
+        const json = await res.json();
+        if (json && json.Response === 'Success' && json.Data && Array.isArray(json.Data.Data) && json.Data.Data.length > 2) {
+          const rate = window.currentActiveCurrency === 'IDR' ? (window.usdExchangeRate || 16250) : 1;
+          chartData = json.Data.Data.map(d => Number(d.close) * rate).filter(v => isFinite(v) && v > 0);
+          if (badgeEl) {
+            badgeEl.innerText = currentLang === 'id' ? 'Grafik Pasar Live' : 'Live Market Chart';
+            badgeEl.className = 'text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (!chartData || chartData.length < 2) {
+      chartData = [];
+      let tempPrice = currentPrice;
+      for (let i = 0; i < points; i++) {
+        const change = (Math.random() - 0.48) * volatility;
+        tempPrice = tempPrice * (1 + change);
+        chartData.unshift(tempPrice);
+      }
+      chartData[points - 1] = currentPrice;
+      if (badgeEl) {
+        badgeEl.innerText = currentLang === 'id' ? 'Grafik Simulasi' : 'Simulated Chart';
+        badgeEl.className = 'text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400';
+      }
+    }
+
+    if (window.portoChartInstance) window.portoChartInstance.destroy();
     const gradient = ctx.createLinearGradient(0, 0, 0, 160);
     gradient.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
     gradient.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
@@ -3548,9 +3632,9 @@
     window.portoChartInstance = new Chart(ctx, {
       type: 'line',
       data: {
-        labels: Array.from({ length: points }, (_, i) => i.toString()),
+        labels: chartData.map((_, i) => i.toString()),
         datasets: [{
-          data: mockData,
+          data: chartData,
           borderColor: '#10B981',
           borderWidth: 2,
           fill: true,
@@ -4286,7 +4370,7 @@
   window.openBudgetModal = function () {
     const sel = document.getElementById('form-budget-category');
     if (sel) {
-      sel.innerHTML = KATEGORI_OUTFLOW.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      sel.innerHTML = getCategoriesForType('OUTFLOW').map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
     }
     const amt = document.getElementById('form-budget-amount');
     if (amt) amt.value = '';
@@ -4420,8 +4504,48 @@
     localStorage.setItem('fintrack_user_level', String(newLevelNum));
   }
 
+  function populateExportDropdowns() {
+    const memBox = document.getElementById('export-pdf-member-box');
+    const memSel = document.getElementById('export-pdf-member');
+    const accSel = document.getElementById('export-pdf-account');
+    const members = (familyInfo && Array.isArray(familyInfo.members)) ? familyInfo.members : [];
+    let selectedMem = 'ALL';
+
+    if (memBox && memSel) {
+      if (isAdminUser() && members.length > 1) {
+        memBox.classList.remove('hidden');
+        const cur = memSel.value || 'ALL';
+        const allMemLabel = currentLang === 'id' ? 'Semua Anggota Keluarga' : 'All Family Members';
+        memSel.innerHTML = `<option value="ALL">${allMemLabel}</option>` +
+          members.map(m => `<option value="${escapeHtml(m.email)}">${escapeHtml(m.name)}${m.role === 'ADMIN' ? ' (Admin)' : ''}</option>`).join('');
+        memSel.value = members.some(m => m.email === cur) ? cur : 'ALL';
+        selectedMem = memSel.value;
+      } else {
+        memBox.classList.add('hidden');
+        selectedMem = sessionEmail || 'ALL';
+      }
+    }
+
+    if (accSel) {
+      let opts = `<option value="ALL">${t('opt-all-accounts')}</option>`;
+      (appData.M_Akun || []).filter(a => selectedMem === 'ALL' ? true : matchesFamilyFilter(a, selectedMem)).forEach(a => {
+        const nama = getProp(a, 'Nama_Akun', 'Nama Akun') || 'Akun';
+        const ownerSuffix = (isAdminUser() && selectedMem === 'ALL' && !isOwnRecord(a) && a._ownerName) ? ` (${a._ownerName})` : '';
+        opts += `<option value="${escapeHtml(nama)}">${escapeHtml(nama + ownerSuffix)}</option>`;
+      });
+      accSel.innerHTML = opts;
+    }
+  }
+
+  window.onExportMemberChange = function () {
+    populateExportDropdowns();
+    renderExportModal();
+  };
+
   function renderExportModal() {
-    const trxs = appData.T_Transaksi || [];
+    populateExportDropdowns();
+    const selectedMem = document.getElementById('export-pdf-member')?.value || 'ALL';
+    const trxs = (appData.T_Transaksi || []).filter(tx => !isAdminUser() || selectedMem === 'ALL' || matchesFamilyFilter(tx, selectedMem));
     let years = new Set();
     trxs.forEach(tx => {
       const tgl = getProp(tx, 'Tanggal');
@@ -4453,7 +4577,8 @@
   function renderExportMonths() {
     const monthContainer = document.getElementById('export-month-container');
     if (!monthContainer) return;
-    const tx = appData.T_Transaksi || [];
+    const selectedMem = document.getElementById('export-pdf-member')?.value || 'ALL';
+    const tx = (appData.T_Transaksi || []).filter(item => !isAdminUser() || selectedMem === 'ALL' || matchesFamilyFilter(item, selectedMem));
     let vm = new Set();
     tx.forEach(item => {
       const tgl = getProp(item, 'Tanggal');
@@ -4493,16 +4618,20 @@
       const doc = new jsPDF('p', 'mm', 'a4');
       const totalPagesExp = '{total_pages_count_string}';
       const selectedAccount = document.getElementById('export-pdf-account').value;
+      const selectedMem = document.getElementById('export-pdf-member')?.value || 'ALL';
       const isAllAccounts = selectedAccount === 'ALL';
-      const userName = sessionName ? sessionName.toUpperCase() : 'PENGGUNA FINTRACK';
-      const userEmail = sessionEmail ? sessionEmail.toLowerCase() : 'fintrack user';
+      const memObj = (familyInfo && Array.isArray(familyInfo.members)) ? familyInfo.members.find(m => m.email === selectedMem) : null;
+      const userName = isAdminUser() && selectedMem === 'ALL' && familyInfo.members.length > 1
+        ? (currentLang === 'id' ? 'KELUARGA FINTRACK' : 'FINTRACK FAMILY')
+        : (memObj ? memObj.name.toUpperCase() : (sessionName ? sessionName.toUpperCase() : 'PENGGUNA FINTRACK'));
+      const userEmail = memObj ? memObj.email : (sessionEmail ? sessionEmail.toLowerCase() : 'fintrack user');
       const accLabel = isAllAccounts ? t('pdf-all-acc') : selectedAccount.toUpperCase();
 
-      let trxs = (appData.T_Transaksi || []).filter(tx => getProp(tx, 'Tipe') !== 'NEUTRAL');
+      let trxs = (appData.T_Transaksi || []).filter(tx => getProp(tx, 'Tipe') !== 'NEUTRAL' && (!isAdminUser() || selectedMem === 'ALL' || matchesFamilyFilter(tx, selectedMem)));
       let currentRealtimeBalance = 0;
 
       if (isAllAccounts) {
-        (appData.M_Akun || []).forEach(acc => {
+        (appData.M_Akun || []).filter(acc => !isAdminUser() || selectedMem === 'ALL' || matchesFamilyFilter(acc, selectedMem)).forEach(acc => {
           let tipeAkun = getProp(acc, 'Tipe_Akun', 'Tipe Akun') || '';
           let namaAkun = getProp(acc, 'Nama_Akun', 'Nama Akun') || '';
           if (tipeAkun === 'Wallet Investasi' || namaAkun.toUpperCase().includes('RDN')) return;
@@ -4585,6 +4714,7 @@
         const kategori = getProp(tx, 'Kategori') || '';
         let keterangan = getProp(tx, 'Keterangan') || '';
         if (isAllAccounts) keterangan += ` (${getProp(tx, 'Nama_Akun', 'Akun')})`;
+        if (isAdminUser() && selectedMem === 'ALL' && tx._ownerName) keterangan += ` [${tx._ownerName}]`;
 
         const val = extractNumber(getProp(tx, 'Jumlah'));
         let nomStr = '', nomStyle = {};
@@ -4809,6 +4939,7 @@
       const selfLabel = currentLang === 'id' ? 'Anda' : 'You';
       const enableLabel = currentLang === 'id' ? 'Aktifkan' : 'Enable';
       const disableLabel = currentLang === 'id' ? 'Nonaktifkan' : 'Disable';
+      const resetPwLabel = currentLang === 'id' ? 'Reset PW' : 'Reset PW';
       listEl.innerHTML = members.map((m, idx) => {
         const isSelf = m.email && sessionEmail && m.email.toLowerCase() === sessionEmail.toLowerCase();
         const isDis = m.status === 'DISABLED';
@@ -4819,9 +4950,12 @@
               <p class="text-[10px] text-stone-400 truncate">${escapeHtml(m.email)}</p>
             </div>
             ${isSelf ? `<span class="text-[9px] font-bold text-stone-400">${selfLabel}</span>` : `
-              <button type="button" onclick="toggleMemberStatusAction('${escapeHtml(m.email)}')" class="px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${isDis ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400'}">
-                ${isDis ? enableLabel : disableLabel}
-              </button>`}
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="resetMemberPasswordAction('${escapeHtml(m.email)}', '${escapeHtml(m.name)}')" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 transition">${resetPwLabel}</button>
+                <button type="button" onclick="toggleMemberStatusAction('${escapeHtml(m.email)}')" class="px-2 py-1 rounded-lg text-[10px] font-bold transition ${isDis ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400'}">
+                  ${isDis ? enableLabel : disableLabel}
+                </button>
+              </div>`}
           </div>`;
       }).join('');
     }
@@ -4855,6 +4989,93 @@
       renderFamilySettings();
       showToast(currentLang === 'id' ? 'Status anggota diperbarui' : 'Member status updated', 'info');
     }
+  };
+
+  window.resetMemberPasswordAction = async function (memberEmail, memberName) {
+    const msg = currentLang === 'id'
+      ? `Buat password sementara baru untuk ${memberName || memberEmail}?`
+      : `Generate a new temporary password for ${memberName || memberEmail}?`;
+    if (!confirm(msg)) return;
+    if (await apiPost({ action: 'resetMemberPassword', memberEmail: memberEmail })) {
+      const tempPw = window._lastApiResult && window._lastApiResult.tempPassword;
+      if (tempPw) {
+        if (navigator.clipboard) navigator.clipboard.writeText(tempPw).catch(() => {});
+        alert((currentLang === 'id' ? 'Password sementara (sudah disalin):\n' : 'Temporary password (copied):\n') + tempPw);
+      }
+      showToast(currentLang === 'id' ? 'Password anggota direset' : 'Member password reset', 'success');
+    }
+  };
+
+  function renderCustomCategories() {
+    const listEl = document.getElementById('settings-custom-categories-list');
+    if (!listEl) return;
+    const cats = (appData.M_Kategori || []).filter(c => isOwnRecord(c));
+    if (cats.length === 0) {
+      listEl.innerHTML = `<span class="text-[10px] text-stone-400 italic">${currentLang === 'id' ? 'Belum ada kategori kustom.' : 'No custom categories yet.'}</span>`;
+      return;
+    }
+    listEl.innerHTML = cats.map(c => {
+      const idKat = getProp(c, 'ID_Kategori', 'ID') || '';
+      const nama = getProp(c, 'Nama_Kategori', 'Nama') || '';
+      const tipe = (getProp(c, 'Tipe') || 'OUTFLOW').toString().trim().toUpperCase();
+      const cls = tipe === 'INFLOW'
+        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
+        : 'bg-stone-100 dark:bg-[#161D19] text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-800';
+      return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${cls}">
+        ${escapeHtml(nama)}
+        <button type="button" onclick="deleteCategoryAction('${escapeHtml(idKat)}')" class="hover:text-red-500 font-black">&times;</button>
+      </span>`;
+    }).join('');
+  }
+
+  window.addCategoryAction = async function () {
+    const tipe = document.getElementById('form-cat-type')?.value || 'OUTFLOW';
+    const nama = (document.getElementById('form-cat-name')?.value || '').trim();
+    if (!nama) return;
+    setBtnState('btn-add-cat', true);
+    if (await apiPost({ action: 'addCategory', tipe: tipe, nama: nama })) {
+      document.getElementById('form-cat-name').value = '';
+      await fetchAllData({ silentOverlay: true });
+      renderCustomCategories();
+      showToast(currentLang === 'id' ? 'Kategori ditambahkan' : 'Category added', 'success');
+    }
+    setBtnState('btn-add-cat', false);
+  };
+
+  window.deleteCategoryAction = async function (idKategori) {
+    if (!idKategori) return;
+    if (await apiPost({ action: 'deleteCategory', idKategori: idKategori })) {
+      await fetchAllData({ silentOverlay: true });
+      renderCustomCategories();
+      showToast(currentLang === 'id' ? 'Kategori dihapus' : 'Category deleted', 'info');
+    }
+  };
+
+  window.importBackupJSON = function (event) {
+    const file = event.target && event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async function (e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON');
+        const confirmMsg = currentLang === 'id'
+          ? 'Restore data dari file backup ini? Data duplikat akan dilewati.'
+          : 'Restore data from this backup file? Duplicate entries will be skipped.';
+        if (!confirm(confirmMsg)) return;
+        if (await apiPost({ action: 'restoreBackup', backup: parsed })) {
+          const count = (window._lastApiResult && window._lastApiResult.restoredRows) || 0;
+          await fetchAllData();
+          closeModal('modal-settings');
+          showToast(currentLang === 'id' ? `${count} baris berhasil dipulihkan!` : `${count} rows restored!`, 'success');
+        }
+      } catch (err) {
+        showToast(currentLang === 'id' ? 'File backup JSON tidak valid.' : 'Invalid JSON backup file.', 'error');
+      } finally {
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file);
   };
 
   window.changePasswordAction = async function () {
@@ -4962,6 +5183,7 @@
     }
 
     initPTR();
+    window.addEventListener('online', syncOfflineQueue);
 
     if (sessionEmail && sessionToken) {
       updateUserHeaderDisplay();
@@ -4982,6 +5204,7 @@
       showLoading(false);
       await showPage('dashboard');
       await fetchAllData({ silentOverlay: true });
+      await syncOfflineQueue();
     } else {
       clearSessionAndRedirect();
       showLoading(false);

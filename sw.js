@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fintrack-shell-v3.2';
+const CACHE_NAME = 'fintrack-shell-v3.3';
 const SHELL_ASSETS = [
   './',
   './index.html',
