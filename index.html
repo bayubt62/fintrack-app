@@ -234,24 +234,94 @@
     </div>
   </div>
 
-  <!-- Login Page -->
-  <section id="login-page" class="fixed inset-0 z-[100] flex flex-col justify-center items-center px-6 bg-[#FAF8F5] dark:bg-[#070908] hidden-page">
-    <div class="w-full max-w-md space-y-8">
+  <!-- Login & Registration Page -->
+  <section id="login-page" class="fixed inset-0 z-[100] flex flex-col justify-center items-center px-6 py-6 bg-[#FAF8F5] dark:bg-[#070908] hidden-page overflow-y-auto">
+    <div class="w-full max-w-md space-y-6 my-auto">
       <div class="text-center flex flex-col items-center">
-        <img src="Logo_Fintrack.png" onerror="this.style.display='none'" alt="Fintrack Logo" class="h-20 md:h-24 mb-2 object-contain drop-shadow-sm transition-transform">
+        <img src="Logo_Fintrack.png" onerror="this.style.display='none'" alt="Fintrack Logo" class="h-16 md:h-20 mb-2 object-contain drop-shadow-sm transition-transform">
         <p class="text-xs text-stone-500 dark:text-stone-400 font-semibold mt-1" data-i18n="app-desc">Enterprise Wealth Management</p>
       </div>
-      <div class="bg-white dark:bg-[#111613] p-7 rounded-[32px] shadow-xl border border-stone-200/80 dark:border-stone-800 space-y-5">
-        <h2 class="font-extrabold text-lg text-center text-stone-900 dark:text-white" data-i18n="login-title">Log in to Account</h2>
-        <div>
-          <label class="text-xs text-stone-600 dark:text-stone-400 font-semibold mb-1.5 block" data-i18n="lbl-email">Email Address</label>
-          <input type="email" id="login-email" data-i18n="ph-email" placeholder="example@gmail.com" class="w-full p-4 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-sm bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] dark:focus:border-emerald-400 transition">
+      <div class="bg-white dark:bg-[#111613] p-6 sm:p-7 rounded-[32px] shadow-xl border border-stone-200/80 dark:border-stone-800 space-y-4">
+        <!-- Auth Mode Switcher -->
+        <div class="flex bg-[#FAF8F5] dark:bg-[#161D19] rounded-full p-1 border border-stone-200/70 dark:border-stone-800">
+          <button type="button" id="auth-tab-login" onclick="switchAuthTab('login')" class="flex-1 py-2 rounded-full text-xs font-extrabold toggle-active toggle-btn transition">
+            <span class="lang-custom" data-id="Masuk" data-en="Sign In">Masuk</span>
+          </button>
+          <button type="button" id="auth-tab-register" onclick="switchAuthTab('register')" class="flex-1 py-2 rounded-full text-xs font-extrabold text-stone-500 dark:text-stone-400 toggle-btn transition">
+            <span class="lang-custom" data-id="Buat Akun" data-en="Create Account">Buat Akun</span>
+          </button>
         </div>
-        <div>
-          <label class="text-xs text-stone-600 dark:text-stone-400 font-semibold mb-1.5 block" data-i18n="lbl-pass">Password</label>
-          <input type="password" id="login-password" data-i18n="ph-pass" placeholder="••••••••" class="w-full p-4 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-sm bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] dark:focus:border-emerald-400 transition">
+
+        <!-- Login Form -->
+        <div id="login-form-box" class="space-y-4">
+          <h2 class="font-extrabold text-base text-center text-stone-900 dark:text-white" data-i18n="login-title">Log in to Account</h2>
+          <div>
+            <label class="text-xs text-stone-600 dark:text-stone-400 font-semibold mb-1.5 block" data-i18n="lbl-email">Email Address</label>
+            <input type="email" id="login-email" data-i18n="ph-email" placeholder="example@gmail.com" class="w-full p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-sm bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] dark:focus:border-emerald-400 transition">
+          </div>
+          <div>
+            <label class="text-xs text-stone-600 dark:text-stone-400 font-semibold mb-1.5 block" data-i18n="lbl-pass">Password</label>
+            <input type="password" id="login-password" data-i18n="ph-pass" placeholder="••••••••" class="w-full p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-sm bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] dark:focus:border-emerald-400 transition">
+          </div>
+          <button type="button" id="btn-login" onclick="handleLogin()" class="w-full bg-[#0F5132] hover:bg-[#0B3F27] text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#070908] py-4 rounded-xl font-extrabold active:scale-95 transition mt-1 shadow-lg" data-i18n="btn-login">Confirm Identity</button>
         </div>
-        <button type="button" id="btn-login" onclick="handleLogin()" class="w-full bg-[#0F5132] hover:bg-[#0B3F27] text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#070908] py-4 rounded-xl font-extrabold active:scale-95 transition mt-2 shadow-lg" data-i18n="btn-login">Confirm Identity</button>
+
+        <!-- Register Form -->
+        <div id="register-form-box" class="hidden space-y-3.5">
+          <div class="grid grid-cols-2 gap-2 bg-[#FAF8F5] dark:bg-[#161D19] p-1 rounded-2xl border border-stone-200/70 dark:border-stone-800">
+            <button type="button" id="reg-role-member" onclick="setRegisterRole('MEMBER')" class="py-2 rounded-xl text-[11px] font-extrabold bg-[#0F5132] text-white dark:bg-emerald-500 dark:text-[#070908] transition">
+              <span class="lang-custom" data-id="Anggota Keluarga" data-en="Family Member">Anggota Keluarga</span>
+            </button>
+            <button type="button" id="reg-role-admin" onclick="setRegisterRole('ADMIN')" class="py-2 rounded-xl text-[11px] font-extrabold text-stone-500 dark:text-stone-400 transition">
+              <span class="lang-custom" data-id="Kepala Keluarga" data-en="Family Head (Admin)">Kepala Keluarga</span>
+            </button>
+          </div>
+          <input type="hidden" id="reg-role-val" value="MEMBER">
+
+          <div>
+            <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="Nama Lengkap / Panggilan" data-en="Full Name / Nickname">Nama Lengkap / Panggilan</label>
+            <input type="text" id="reg-name" placeholder="mis. Ibu / Budi" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-semibold bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+          </div>
+          <div>
+            <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block" data-i18n="lbl-email">Email Address</label>
+            <input type="email" id="reg-email" placeholder="example@gmail.com" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-semibold bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block" data-i18n="lbl-pass">Password</label>
+              <input type="password" id="reg-password" placeholder="Min. 6" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+            </div>
+            <div>
+              <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="Konfirmasi" data-en="Confirm">Konfirmasi</label>
+              <input type="password" id="reg-password-confirm" placeholder="Ulangi" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+            </div>
+          </div>
+
+          <div id="reg-invite-box">
+            <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="Kode Undangan Keluarga" data-en="Family Invite Code">Kode Undangan Keluarga</label>
+            <input type="text" id="reg-invite-code" placeholder="FIN-XXXXX" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-mono font-bold uppercase bg-[#FAF8F5] dark:bg-[#161D19] text-[#0F5132] dark:text-emerald-400 focus:border-[#0F5132] transition">
+          </div>
+
+          <div id="reg-pin-box" class="hidden">
+            <label class="text-[11px] text-stone-600 dark:text-stone-400 font-semibold mb-1 block lang-custom" data-id="PIN Pendaftaran Admin" data-en="Admin Registration PIN">PIN Pendaftaran Admin</label>
+            <input type="password" id="reg-admin-pin" placeholder="Masukkan PIN Rahasia" class="w-full p-3 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-mono bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white focus:border-[#0F5132] transition">
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1 border-t border-stone-100 dark:border-stone-800">
+            <div>
+              <label class="text-[10px] text-stone-400 font-bold uppercase block mb-1 lang-custom" data-id="Dompet Awal (Opsional)" data-en="Initial Wallet (Opt)">Dompet Awal (Opsional)</label>
+              <input type="text" id="reg-wallet-name" value="Tunai" placeholder="Tunai" class="w-full p-2.5 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-semibold bg-[#FAF8F5] dark:bg-[#161D19] dark:text-white">
+            </div>
+            <div>
+              <label class="text-[10px] text-stone-400 font-bold uppercase block mb-1 lang-custom" data-id="Saldo Awal (Rp)" data-en="Initial Balance">Saldo Awal (Rp)</label>
+              <input type="text" inputmode="numeric" id="reg-wallet-bal" placeholder="0" oninput="formatRupiahInput(this)" class="w-full p-2.5 rounded-xl border border-stone-200 dark:border-stone-800 outline-none text-xs font-bold text-right bg-[#FAF8F5] dark:bg-[#161D19] text-[#0F5132] dark:text-emerald-400">
+            </div>
+          </div>
+
+          <button type="button" id="btn-register" onclick="handleRegister()" class="w-full bg-[#0F5132] hover:bg-[#0B3F27] text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#070908] py-3.5 rounded-xl font-extrabold active:scale-95 transition shadow-lg">
+            <span class="lang-custom" data-id="Buat Akun & Masuk" data-en="Create Account">Buat Akun &amp; Masuk</span>
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -512,7 +582,8 @@
           <p class="text-[10px] font-bold text-stone-400 uppercase tracking-wider px-1" id="dtl-items-label" data-i18n="dtl-items">Rincian Barang</p>
           <div id="dtl-items-container" class="max-h-36 overflow-y-auto space-y-2 bg-[#FAF8F5] dark:bg-[#161D19] p-3 rounded-2xl border border-stone-200/70 dark:border-stone-800"></div>
         </div>
-        <div class="grid grid-cols-2 gap-2.5">
+        <div id="dtl-readonly-badge" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-center text-[11px] font-bold text-amber-800 dark:text-amber-300"></div>
+        <div id="dtl-action-buttons" class="grid grid-cols-2 gap-2.5">
           <button type="button" id="btn-dtl-edit" onclick="openEditTransactionFromDetail()" class="w-full bg-[#EDF5F0] hover:bg-[#DFECE4] dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-[#0F5132] dark:text-emerald-300 border border-[#0F5132]/20 dark:border-emerald-500/20 py-3 rounded-xl font-bold text-xs transition flex items-center justify-center gap-2">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
             <span class="lang-custom" data-id="Edit" data-en="Edit">Edit</span>
@@ -1322,6 +1393,24 @@
         <button type="button" onclick="saveGasUrl()" class="w-full bg-[#0F5132] hover:bg-[#0B3F27] dark:bg-emerald-500 text-white dark:text-[#070908] py-3.5 rounded-xl font-extrabold text-xs transition shadow-lg">
           <span class="lang-custom" data-id="Simpan URL & Sinkronkan" data-en="Save URL & Sync">Simpan URL &amp; Sinkronkan</span>
         </button>
+
+        <div id="family-settings-section" class="hidden pt-3 border-t border-stone-100 dark:border-stone-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <p class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Manajemen Keluarga (Admin)" data-en="Family Management (Admin)">Manajemen Keluarga (Admin)</p>
+            <button type="button" onclick="regenerateInviteCodeAction()" class="text-[10px] font-bold text-[#0F5132] dark:text-emerald-400 hover:underline lang-custom" data-id="Kode Baru" data-en="Regenerate">Kode Baru</button>
+          </div>
+          <div class="p-3 rounded-2xl bg-[#EDF5F0]/70 dark:bg-emerald-500/10 border border-[#0F5132]/15 dark:border-emerald-500/20 flex items-center justify-between gap-2">
+            <div>
+              <p class="text-[9px] font-bold uppercase text-stone-400 lang-custom" data-id="Kode Undangan" data-en="Invite Code">Kode Undangan</p>
+              <p id="settings-invite-code" class="text-sm font-black font-mono text-[#0F5132] dark:text-emerald-300 tracking-wider">-</p>
+            </div>
+            <div class="flex gap-1.5">
+              <button type="button" onclick="copyInviteCode(false)" class="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#161D19] border border-stone-200 dark:border-stone-800 text-[10px] font-bold text-stone-700 dark:text-stone-200">Kode</button>
+              <button type="button" onclick="copyInviteCode(true)" class="px-2.5 py-1.5 rounded-xl bg-[#0F5132] dark:bg-emerald-500 text-white dark:text-[#070908] text-[10px] font-bold">Link</button>
+            </div>
+          </div>
+          <div id="settings-family-members-list" class="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar"></div>
+        </div>
 
         <div class="pt-3 border-t border-stone-100 dark:border-stone-800 space-y-2.5">
           <p class="text-[10px] text-stone-400 font-bold uppercase tracking-wider px-1 lang-custom" data-id="Keamanan Akun (Ubah Password)" data-en="Account Security (Change Password)">Keamanan Akun (Ubah Password)</p>

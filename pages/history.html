@@ -84,6 +84,18 @@
     <div id="history-category-list" class="space-y-1.5"></div>
   </div>
 
+  <!-- Admin Monthly Family Evaluation Breakdown -->
+  <div id="family-eval-card" class="hidden bg-white dark:bg-[#111613] p-5 rounded-[28px] shadow-sm border border-stone-200/70 dark:border-stone-800/80 space-y-3.5 transition-all duration-300">
+    <div class="flex justify-between items-center">
+      <div class="flex items-center gap-2">
+        <span class="w-1.5 h-4 rounded-full bg-[#0F5132] dark:bg-emerald-400"></span>
+        <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-700 dark:text-stone-200 lang-custom" data-id="Evaluasi Pengeluaran Keluarga" data-en="Family Expense Breakdown">Evaluasi Pengeluaran Keluarga</h3>
+      </div>
+      <span class="text-[10px] font-bold text-stone-400 lang-custom" data-id="Per Anggota" data-en="By Member">Per Anggota</span>
+    </div>
+    <div id="family-eval-list" class="space-y-2.5"></div>
+  </div>
+
   <!-- Monthly Category Budgets -->
   <div class="bg-white dark:bg-[#111613] p-5 rounded-[28px] shadow-sm border border-stone-200/70 dark:border-stone-800/80 space-y-3.5 transition-all duration-300">
     <div class="flex justify-between items-center">
@@ -128,6 +140,9 @@
           <option value="ALL" data-i18n="opt-all-cat">Semua Kategori</option>
         </select>
       </div>
+      <select id="hist-filter-member" onchange="triggerHistoryFilterUpdate()" class="hidden w-full p-2.5 rounded-xl border border-stone-200/70 dark:border-stone-800 bg-[#FAF8F5] dark:bg-[#161D19] text-xs font-bold text-[#0F5132] dark:text-emerald-300 outline-none focus:border-[#0F5132] dark:focus:border-emerald-400 transition truncate cursor-pointer">
+        <option value="ALL">Semua Anggota Keluarga</option>
+      </select>
     </div>
 
     <div class="bg-white dark:bg-[#111613] rounded-[28px] shadow-sm border border-stone-200/70 dark:border-stone-800/80 overflow-hidden transition-all duration-300 relative" id="history-list"></div>

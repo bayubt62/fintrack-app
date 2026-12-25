@@ -11,7 +11,7 @@
 const FALLBACK_SPREADSHEET_ID = ""; // Wajib diatur melalui Script Properties: SPREADSHEET_ID
 
 const DEFAULT_SCHEMAS = {
-  'M_User': ['Email', 'Nama', 'Password'],
+  'M_User': ['Email', 'Nama', 'Password', 'Role', 'Family_ID', 'Invite_Code', 'Status', 'Created_At'],
   'M_Akun': ['Email', 'ID_Akun', 'Nama_Akun', 'Tipe_Akun', 'Atas_Nama', 'Nomor_Rekening', 'Saldo_Awal', 'Saldo_Realtime'],
   'T_Transaksi': ['Email', 'ID_Transaksi', 'Tanggal', 'Tipe', 'Akun', 'Kategori', 'Jumlah', 'Keterangan', 'Ref_ID'],
   'T_Transaksi_Detail': ['Email', 'ID_Transaksi', 'Nama_Item', 'Qty', 'Harga'],
@@ -69,9 +69,8 @@ function doGet(e) {
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
+  let lockAcquired = false;
   try {
-    lock.waitLock(15000);
-
     if (!e || !e.postData || !e.postData.contents) {
       return response({ status: 'error', message: 'Payload request kosong.' });
     }
@@ -81,6 +80,12 @@ function doPost(e) {
 
     if (action === 'login') {
       return response(loginUser(res.email, res.password));
+    }
+
+    if (action === 'register') {
+      lock.waitLock(15000);
+      lockAcquired = true;
+      return response(registerUser(res));
     }
 
     const email = (res.email || '').toString().trim();
@@ -95,6 +100,13 @@ function doPost(e) {
     }
     res.email = email;
 
+    if (action === 'scanReceipt') {
+      return response(processReceiptWithGemini(res.imageB64, email));
+    }
+
+    lock.waitLock(15000);
+    lockAcquired = true;
+
     switch (action) {
       case 'getData':
         return response(getUserData(email));
@@ -108,6 +120,10 @@ function doPost(e) {
         return response(deleteTransaction(res));
       case 'changePassword':
         return response(changePassword(res));
+      case 'regenerateInviteCode':
+        return response(regenerateInviteCode(email));
+      case 'toggleMemberStatus':
+        return response(toggleMemberStatus(res));
       case 'saveBudget':
         return response(saveBudget(res));
       case 'deleteBudget':
@@ -140,17 +156,15 @@ function doPost(e) {
         return response(addWallet(res));
       case 'deleteWallet':
         return response(deleteWallet(res));
-      case 'scanReceipt':
-        return response(processReceiptWithGemini(res.imageB64, email));
       default:
         return response({ status: 'error', message: 'Fungsi tidak dikenali.' });
     }
   } catch (err) {
     return response({ status: 'error', message: "System Error: " + err.toString() });
   } finally {
-    try {
-      lock.releaseLock();
-    } catch (e) {}
+    if (lockAcquired) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
   }
 }
 
@@ -330,6 +344,21 @@ function changePassword(payload) {
   return { status: 'error', message: 'Akun tidak ditemukan.' };
 }
 
+function ensureUserSchemaHeaders(sheet) {
+  const expected = DEFAULT_SCHEMAS['M_User'];
+  const lastCol = Math.max(1, sheet.getLastColumn());
+  const current = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  if (current.length < expected.length) {
+    for (let c = current.length; c < expected.length; c++) {
+      sheet.getRange(1, c + 1).setValue(expected[c]).setFontWeight('bold').setBackground('#E6F4EA');
+    }
+  }
+}
+
+function generateInviteCode() {
+  return "FIN-" + Utilities.getUuid().replace(/-/g, '').substring(0, 5).toUpperCase();
+}
+
 function isRegisteredEmail(email) {
   const sheet = getSS().getSheetByName('M_User');
   if (!sheet) return false;
@@ -337,15 +366,190 @@ function isRegisteredEmail(email) {
   const target = email.toLowerCase();
   for (let i = 1; i < data.length; i++) {
     if (data[i][0] && data[i][0].toString().trim().toLowerCase() === target) {
-      return true;
+      return (data[i][6] || 'ACTIVE').toString().trim().toUpperCase() !== 'DISABLED';
     }
   }
   return false;
 }
 
+function registerUser(payload) {
+  const nama = (payload.nama || '').toString().trim();
+  const email = (payload.email || '').toString().trim();
+  const password = (payload.password || '').toString();
+  const accountType = (payload.accountType || 'MEMBER').toString().trim().toUpperCase();
+  const pinInput = (payload.pin || '').toString().trim();
+  const inviteInput = (payload.inviteCode || '').toString().trim().toUpperCase();
+
+  if (!nama || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { status: 'error', message: 'Nama dan format email yang valid wajib diisi.' };
+  }
+  if (password.length < 6) {
+    return { status: 'error', message: 'Password minimal 6 karakter.' };
+  }
+  if (accountType !== 'ADMIN' && accountType !== 'MEMBER') {
+    return { status: 'error', message: 'Tipe akun tidak valid.' };
+  }
+
+  const inputEmailLower = email.toLowerCase();
+  const cache = CacheService.getScriptCache();
+  const regFailKey = "REG_FAIL_" + sha256Hex(inputEmailLower);
+  let failState = { count: 0, lockedUntil: 0 };
+  try {
+    const rawFail = cache.get(regFailKey);
+    if (rawFail) failState = JSON.parse(rawFail);
+  } catch (e) {}
+  const nowMs = Date.now();
+  if (failState.lockedUntil && nowMs < failState.lockedUntil) {
+    const waitSec = Math.ceil((failState.lockedUntil - nowMs) / 1000);
+    return { status: 'error', message: 'Terlalu banyak percobaan gagal. Coba lagi dalam ' + waitSec + ' detik.' };
+  }
+
+  const recordRegFail = function () {
+    const nextCount = (failState.count || 0) + 1;
+    const cooldownSec = nextCount >= 5 ? Math.min(300, 30 * Math.pow(2, nextCount - 5)) : 0;
+    cache.put(regFailKey, JSON.stringify({ count: nextCount, lockedUntil: nowMs + (cooldownSec * 1000) }), 900);
+  };
+
+  const sheet = getOrCreateSheet('M_User');
+  ensureUserSchemaHeaders(sheet);
+  const data = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] && data[i][0].toString().trim().toLowerCase() === inputEmailLower) {
+      return { status: 'error', message: 'Email sudah terdaftar. Silakan login.' };
+    }
+  }
+
+  let familyId = '';
+  let inviteCode = '';
+
+  if (accountType === 'ADMIN') {
+    const secretPin = (PropertiesService.getScriptProperties().getProperty('ADMIN_REGISTER_PIN') || '').toString().trim();
+    if (!secretPin) {
+      return { status: 'error', message: 'ADMIN_REGISTER_PIN belum dikonfigurasi pada Script Properties.' };
+    }
+    if (!pinInput || !constantTimeEquals(pinInput, secretPin)) {
+      recordRegFail();
+      return { status: 'error', message: 'PIN Pendaftaran Admin tidak valid.' };
+    }
+    familyId = generateId("FAM");
+    inviteCode = generateInviteCode();
+  } else {
+    if (!inviteInput) {
+      return { status: 'error', message: 'Kode undangan keluarga wajib diisi.' };
+    }
+    for (let i = 1; i < data.length; i++) {
+      const rowRole = (data[i][3] || '').toString().trim().toUpperCase();
+      const rowFam = (data[i][4] || '').toString().trim();
+      const rowInv = (data[i][5] || '').toString().trim().toUpperCase();
+      const rowStatus = (data[i][6] || 'ACTIVE').toString().trim().toUpperCase();
+      if (rowRole === 'ADMIN' && rowStatus !== 'DISABLED' && rowInv && rowInv === inviteInput) {
+        familyId = rowFam;
+        break;
+      }
+    }
+    if (!familyId) {
+      recordRegFail();
+      return { status: 'error', message: 'Kode undangan keluarga tidak ditemukan atau tidak aktif.' };
+    }
+  }
+
+  cache.remove(regFailKey);
+  const newSalt = Utilities.getUuid().replace(/-/g, '').substring(0, 16);
+  const hashedPass = hashPasswordV3(password, newSalt);
+
+  sheet.appendRow([
+    email,
+    sanitizeSheetText(nama),
+    hashedPass,
+    accountType,
+    familyId,
+    inviteCode,
+    'ACTIVE',
+    new Date()
+  ]);
+
+  const initWalletName = (payload.initialWalletName || '').toString().trim();
+  const initWalletBal = Math.max(0, Math.round(Number(payload.initialWalletBalance) || 0));
+  if (initWalletName) {
+    addAccount({
+      email: email,
+      nama: initWalletName,
+      tipe: 'Tunai',
+      atasNama: nama,
+      saldo: initWalletBal
+    });
+  }
+
+  const sessionToken = createSession(email);
+  return {
+    status: 'success',
+    name: nama,
+    email: email,
+    token: sessionToken,
+    role: accountType,
+    familyId: familyId,
+    inviteCode: inviteCode
+  };
+}
+
+function regenerateInviteCode(email) {
+  const sheet = getSS().getSheetByName('M_User');
+  if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
+  ensureUserSchemaHeaders(sheet);
+  const data = sheet.getDataRange().getValues();
+  const target = email.toLowerCase();
+
+  for (let i = 1; i < data.length; i++) {
+    const rowEmail = (data[i][0] || '').toString().trim().toLowerCase();
+    const rowRole = (data[i][3] || '').toString().trim().toUpperCase();
+    if (rowEmail === target && rowRole === 'ADMIN') {
+      const newCode = generateInviteCode();
+      sheet.getRange(i + 1, 6).setValue(newCode);
+      return { status: 'success', inviteCode: newCode };
+    }
+  }
+  return { status: 'error', message: 'Hanya Kepala Keluarga (Admin) yang dapat membuat kode baru.' };
+}
+
+function toggleMemberStatus(payload) {
+  const adminEmail = payload.email.toLowerCase();
+  const memberEmail = (payload.memberEmail || '').toString().trim().toLowerCase();
+  if (!memberEmail || memberEmail === adminEmail) {
+    return { status: 'error', message: 'Target anggota tidak valid.' };
+  }
+  const sheet = getSS().getSheetByName('M_User');
+  if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
+  ensureUserSchemaHeaders(sheet);
+  const data = sheet.getDataRange().getValues();
+
+  let adminFam = '';
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0] || '').toString().trim().toLowerCase() === adminEmail &&
+        (data[i][3] || '').toString().trim().toUpperCase() === 'ADMIN') {
+      adminFam = (data[i][4] || '').toString().trim();
+      break;
+    }
+  }
+  if (!adminFam) return { status: 'error', message: 'Akses ditolak.' };
+
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0] || '').toString().trim().toLowerCase() === memberEmail &&
+        (data[i][4] || '').toString().trim() === adminFam &&
+        (data[i][3] || '').toString().trim().toUpperCase() !== 'ADMIN') {
+      const curStatus = (data[i][6] || 'ACTIVE').toString().trim().toUpperCase();
+      const nextStatus = curStatus === 'DISABLED' ? 'ACTIVE' : 'DISABLED';
+      sheet.getRange(i + 1, 7).setValue(nextStatus);
+      return { status: 'success', newStatus: nextStatus };
+    }
+  }
+  return { status: 'error', message: 'Anggota tidak ditemukan.' };
+}
+
 function loginUser(email, password) {
   const sheet = getSS().getSheetByName('M_User');
   if (!sheet) return { status: 'error', message: 'Tabel M_User tidak ditemukan.' };
+  ensureUserSchemaHeaders(sheet);
   if (!email || !password) return { status: 'error', message: 'Email dan password wajib diisi.' };
 
   const inputEmail = email.toString().trim().toLowerCase();
@@ -369,6 +573,10 @@ function loginUser(email, password) {
     const sheetEmail = (data[i][0] || '').toString().trim().toLowerCase();
     const sheetPass = (data[i][2] || '').toString();
     if (sheetEmail === inputEmail) {
+      const rowStatus = (data[i][6] || 'ACTIVE').toString().trim().toUpperCase();
+      if (rowStatus === 'DISABLED') {
+        return { status: 'error', message: 'Akun Anda dinonaktifkan oleh Kepala Keluarga.' };
+      }
       const check = verifyPassword(password, sheetPass);
       if (check.valid) {
         cache.remove(failKey);
@@ -377,12 +585,28 @@ function loginUser(email, password) {
           const newSalt = Utilities.getUuid().replace(/-/g, '').substring(0, 16);
           sheet.getRange(i + 1, 3).setValue(hashPasswordV3(password.toString(), newSalt));
         }
+        let role = (data[i][3] || '').toString().trim().toUpperCase();
+        let familyId = (data[i][4] || '').toString().trim();
+        let inviteCode = (data[i][5] || '').toString().trim();
+        // Auto-upgrade akun legacy pertama menjadi ADMIN jika kolom Role/Family_ID belum terisi
+        if (!role) {
+          role = 'ADMIN';
+          if (!familyId) familyId = generateId("FAM");
+          if (!inviteCode) inviteCode = generateInviteCode();
+          sheet.getRange(i + 1, 4).setValue(role);
+          sheet.getRange(i + 1, 5).setValue(familyId);
+          sheet.getRange(i + 1, 6).setValue(inviteCode);
+          sheet.getRange(i + 1, 7).setValue('ACTIVE');
+        }
         const sessionToken = createSession(canonicalEmail);
         return {
           status: 'success',
           name: data[i][1],
           email: canonicalEmail,
-          token: sessionToken
+          token: sessionToken,
+          role: role,
+          familyId: familyId,
+          inviteCode: role === 'ADMIN' ? inviteCode : ''
         };
       }
     }
@@ -543,8 +767,55 @@ function updateValasUnits(email, valasSimbol, deltaUnits) {
 
 function getUserData(email) {
   const tables = ['M_Akun', 'T_Transaksi', 'T_Transaksi_Detail', 'M_Goals', 'M_Debt', 'M_Recurring', 'M_Portofolio', 'M_Budget'];
-  const result = { status: 'success', data: {} };
   const targetEmail = email.toLowerCase();
+
+  let userRole = 'MEMBER';
+  let familyId = '';
+  let inviteCode = '';
+  const ownerNameMap = {};
+  const familyMembers = [];
+  const allowedEmails = [targetEmail];
+
+  const userSheet = getSS().getSheetByName('M_User');
+  if (userSheet) {
+    const uRows = userSheet.getDataRange().getValues();
+    for (let i = 1; i < uRows.length; i++) {
+      const rEmail = (uRows[i][0] || '').toString().trim().toLowerCase();
+      if (!rEmail) continue;
+      if (rEmail === targetEmail) {
+        userRole = (uRows[i][3] || 'ADMIN').toString().trim().toUpperCase();
+        familyId = (uRows[i][4] || '').toString().trim();
+        inviteCode = (uRows[i][5] || '').toString().trim();
+        ownerNameMap[rEmail] = (uRows[i][1] || rEmail).toString().trim();
+        break;
+      }
+    }
+    if (userRole === 'ADMIN' && familyId) {
+      for (let i = 1; i < uRows.length; i++) {
+        const rEmail = (uRows[i][0] || '').toString().trim().toLowerCase();
+        const rFam = (uRows[i][4] || '').toString().trim();
+        if (rEmail && rFam === familyId) {
+          const rName = (uRows[i][1] || rEmail).toString().trim();
+          const rRole = (uRows[i][3] || 'MEMBER').toString().trim().toUpperCase();
+          const rStatus = (uRows[i][6] || 'ACTIVE').toString().trim().toUpperCase();
+          ownerNameMap[rEmail] = rName;
+          if (allowedEmails.indexOf(rEmail) === -1) allowedEmails.push(rEmail);
+          familyMembers.push({ email: rEmail, name: rName, role: rRole, status: rStatus });
+        }
+      }
+    }
+  }
+
+  const result = {
+    status: 'success',
+    data: {},
+    family: {
+      role: userRole,
+      familyId: familyId,
+      inviteCode: userRole === 'ADMIN' ? inviteCode : '',
+      members: userRole === 'ADMIN' ? familyMembers : []
+    }
+  };
 
   tables.forEach(function (tableName) {
     const sheet = getSS().getSheetByName(tableName);
@@ -559,7 +830,8 @@ function getUserData(email) {
     }
     const headers = rows.shift();
     const userRows = rows.filter(function (row) {
-      return row[0] && row[0].toString().trim().toLowerCase() === targetEmail;
+      const rowEmail = row[0] ? row[0].toString().trim().toLowerCase() : '';
+      return rowEmail && allowedEmails.indexOf(rowEmail) !== -1;
     });
 
     result.data[tableName] = userRows.map(function (row) {
@@ -567,6 +839,10 @@ function getUserData(email) {
       headers.forEach(function (header, i) {
         obj[header] = row[i];
       });
+      const rowEmail = (row[0] || '').toString().trim().toLowerCase();
+      obj['_ownerEmail'] = rowEmail;
+      obj['_ownerName'] = ownerNameMap[rowEmail] || rowEmail;
+      obj['_isOwn'] = (rowEmail === targetEmail);
 
       // Shield harga live GOOGLEFINANCE dari #N/A atau Loading... agar portofolio tidak drop ke 0
       if (tableName === 'M_Portofolio') {

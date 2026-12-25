@@ -29,8 +29,8 @@
   const SESSION_TOKEN_KEY = 'fintrack_session_token';
   const CACHE_KEY = 'fintrack_cache';
 
-  const KATEGORI_INFLOW = ['Gaji & Pemasukan', 'Hasil Usaha', 'Pemberian', 'Dividen', 'Lainnya'];
-  const KATEGORI_OUTFLOW = ['Makanan', 'Hiburan', 'Tagihan', 'Tabungan & Investasi', 'Kewajiban & Sosial', 'Transportasi', 'Lainnya'];
+  const KATEGORI_INFLOW = ['Gaji & Pemasukan', 'Hasil Usaha', 'Pemberian', 'Dividen', 'Transfer Keluarga', 'Lainnya'];
+  const KATEGORI_OUTFLOW = ['Makanan', 'Hiburan', 'Tagihan', 'Tabungan & Investasi', 'Kewajiban & Sosial', 'Transportasi', 'Transfer Keluarga', 'Lainnya'];
 
   const CHART_PALETTE = [
     '#0F5132', '#10B981', '#059669', '#D97706', '#0284C7',
@@ -278,6 +278,8 @@
   let sessionName = null;
   let sessionToken = null;
   let appData = {};
+  let familyInfo = { role: 'MEMBER', familyId: '', inviteCode: '', members: [] };
+  let familyMemberFilter = 'ALL';
 
   let activePage = 'dashboard';
   let activeDeckIndex = 0;
@@ -288,6 +290,7 @@
   let historySearchQuery = '';
   let historyAccountFilter = 'ALL';
   let historyCategoryFilter = 'ALL';
+  let historyMemberFilter = 'ALL';
 
   let myChartInstance = null;
   let portoChartInstance = null;
@@ -381,6 +384,25 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  function isOwnRecord(obj) {
+    if (!obj) return true;
+    if (obj._isOwn === false) return false;
+    if (obj._ownerEmail && sessionEmail) {
+      return obj._ownerEmail.toLowerCase() === sessionEmail.toLowerCase();
+    }
+    return true;
+  }
+
+  function isAdminUser() {
+    return familyInfo && familyInfo.role === 'ADMIN';
+  }
+
+  function matchesFamilyFilter(obj, filterEmail) {
+    if (!filterEmail || filterEmail === 'ALL') return true;
+    const owner = (obj && obj._ownerEmail) ? obj._ownerEmail.toLowerCase() : '';
+    return owner === filterEmail.toLowerCase();
   }
 
   function getProp(obj, ...possibleKeys) {
@@ -765,12 +787,131 @@
     sessionEmail = null;
     sessionName = null;
     sessionToken = null;
-    appData = { M_Akun: [], T_Transaksi: [], T_Transaksi_Detail: [], M_Goals: [], M_Debt: [], M_Recurring: [], M_Portofolio: [] };
+    familyInfo = { role: 'MEMBER', familyId: '', inviteCode: '', members: [] };
+    familyMemberFilter = 'ALL';
+    historyMemberFilter = 'ALL';
+    appData = { M_Akun: [], T_Transaksi: [], T_Transaksi_Detail: [], M_Goals: [], M_Debt: [], M_Recurring: [], M_Portofolio: [], M_Budget: [] };
     const appWrap = document.getElementById('app-wrapper');
     if (appWrap) appWrap.classList.add('hidden-page');
     const loginPage = document.getElementById('login-page');
     if (loginPage) loginPage.classList.remove('hidden-page');
     if (msg) showToast(msg, 'warning');
+  }
+
+  window.switchAuthTab = function (tab) {
+    const loginBox = document.getElementById('login-form-box');
+    const regBox = document.getElementById('register-form-box');
+    const tabLogin = document.getElementById('auth-tab-login');
+    const tabReg = document.getElementById('auth-tab-register');
+    if (!loginBox || !regBox) return;
+    if (tab === 'register') {
+      loginBox.classList.add('hidden');
+      regBox.classList.remove('hidden');
+      if (tabReg) tabReg.classList.add('toggle-active');
+      if (tabLogin) tabLogin.classList.remove('toggle-active');
+    } else {
+      regBox.classList.add('hidden');
+      loginBox.classList.remove('hidden');
+      if (tabLogin) tabLogin.classList.add('toggle-active');
+      if (tabReg) tabReg.classList.remove('toggle-active');
+    }
+  };
+
+  window.setRegisterRole = function (role) {
+    const valEl = document.getElementById('reg-role-val');
+    const btnMem = document.getElementById('reg-role-member');
+    const btnAdm = document.getElementById('reg-role-admin');
+    const invBox = document.getElementById('reg-invite-box');
+    const pinBox = document.getElementById('reg-pin-box');
+    if (valEl) valEl.value = role;
+    const activeCls = ['bg-[#0F5132]', 'text-white', 'dark:bg-emerald-500', 'dark:text-[#070908]'];
+    const inactiveCls = ['text-stone-500', 'dark:text-stone-400'];
+    if (role === 'ADMIN') {
+      if (btnAdm) { btnAdm.classList.add(...activeCls); btnAdm.classList.remove(...inactiveCls); }
+      if (btnMem) { btnMem.classList.remove(...activeCls); btnMem.classList.add(...inactiveCls); }
+      if (invBox) invBox.classList.add('hidden');
+      if (pinBox) pinBox.classList.remove('hidden');
+    } else {
+      if (btnMem) { btnMem.classList.add(...activeCls); btnMem.classList.remove(...inactiveCls); }
+      if (btnAdm) { btnAdm.classList.remove(...activeCls); btnAdm.classList.add(...inactiveCls); }
+      if (pinBox) pinBox.classList.add('hidden');
+      if (invBox) invBox.classList.remove('hidden');
+    }
+  };
+
+  async function handleRegister() {
+    const role = document.getElementById('reg-role-val')?.value || 'MEMBER';
+    const nama = (document.getElementById('reg-name')?.value || '').trim();
+    const email = (document.getElementById('reg-email')?.value || '').trim();
+    const password = (document.getElementById('reg-password')?.value || '').trim();
+    const confirmPass = (document.getElementById('reg-password-confirm')?.value || '').trim();
+    const inviteCode = (document.getElementById('reg-invite-code')?.value || '').trim();
+    const pin = (document.getElementById('reg-admin-pin')?.value || '').trim();
+    const initialWalletName = (document.getElementById('reg-wallet-name')?.value || '').trim();
+    const initialWalletBalance = extractNumber(document.getElementById('reg-wallet-bal')?.value) || 0;
+
+    if (!nama || !email || password.length < 6) {
+      showToast(currentLang === 'id' ? 'Nama, email, dan password (min. 6) wajib diisi.' : 'Name, email, and password (min 6) required.', 'warning');
+      return;
+    }
+    if (password !== confirmPass) {
+      showToast(currentLang === 'id' ? 'Konfirmasi password tidak cocok.' : 'Password confirmation mismatch.', 'warning');
+      return;
+    }
+    if (role === 'MEMBER' && !inviteCode) {
+      showToast(currentLang === 'id' ? 'Kode undangan keluarga wajib diisi.' : 'Family invite code is required.', 'warning');
+      return;
+    }
+    if (role === 'ADMIN' && !pin) {
+      showToast(currentLang === 'id' ? 'PIN Pendaftaran Admin wajib diisi.' : 'Admin registration PIN is required.', 'warning');
+      return;
+    }
+
+    setBtnState('btn-register', true);
+    try {
+      const response = await fetch(getApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'register',
+          accountType: role,
+          nama: nama,
+          email: email,
+          password: password,
+          inviteCode: inviteCode,
+          pin: pin,
+          initialWalletName: initialWalletName,
+          initialWalletBalance: initialWalletBalance
+        })
+      });
+      const result = await response.json();
+      if (result.status === 'success' && result.token) {
+        sessionEmail = result.email || email;
+        sessionName = result.name || nama;
+        sessionToken = result.token;
+        familyInfo = { role: result.role || role, familyId: result.familyId || '', inviteCode: result.inviteCode || '', members: [] };
+
+        localStorage.setItem(SESSION_EMAIL_KEY, sessionEmail);
+        localStorage.setItem(SESSION_NAME_KEY, sessionName);
+        sessionStorage.setItem(SESSION_TOKEN_KEY, sessionToken);
+
+        updateUserHeaderDisplay();
+        document.getElementById('login-page').classList.add('hidden-page');
+        document.getElementById('app-wrapper').classList.remove('hidden-page');
+        isDataLoading = true;
+        hasLoadedOnce = false;
+        showLoading(false);
+        await showPage('dashboard');
+        await fetchAllData({ silentOverlay: true });
+        showToast(currentLang === 'id' ? 'Akun berhasil dibuat!' : 'Account created!', 'success');
+      } else {
+        showToast(result.message || (currentLang === 'id' ? 'Pendaftaran gagal.' : 'Registration failed.'), 'error');
+      }
+    } catch (e) {
+      showToast(currentLang === 'id' ? 'Kesalahan koneksi server.' : 'Server connection error.', 'error');
+    } finally {
+      setBtnState('btn-register', false);
+    }
   }
 
   async function handleLogin() {
@@ -889,7 +1030,8 @@
       }
       if (result.status === 'success' && result.data) {
         appData = result.data;
-        sessionStorage.setItem(CACHE_KEY, JSON.stringify(appData));
+        if (result.family) familyInfo = result.family;
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data: appData, family: familyInfo }));
         if (!hasLoadedOnce) shouldCascadeReveal = true;
         hasLoadedOnce = true;
         isDataLoading = false;
@@ -900,9 +1042,11 @@
     } catch (e) {
       clearTimeout(timeoutId);
       console.warn('Offline fallback active:', e);
-      const offlineData = sessionStorage.getItem(CACHE_KEY);
-      if (offlineData) {
-        appData = JSON.parse(offlineData);
+      const offlineRaw = sessionStorage.getItem(CACHE_KEY);
+      if (offlineRaw) {
+        const parsedCache = JSON.parse(offlineRaw);
+        appData = parsedCache.data || parsedCache;
+        if (parsedCache.family) familyInfo = parsedCache.family;
         hasLoadedOnce = true;
         isDataLoading = false;
         showToast(currentLang === 'id' ? 'Mode Offline: Data sinkronisasi terakhir' : 'Offline Mode: Cached data', 'info');
@@ -1078,6 +1222,7 @@
     } else if (id === 'modal-settings') {
       const gasInput = document.getElementById('gas-url-input');
       if (gasInput) gasInput.value = getApiUrl();
+      renderFamilySettings();
     }
   };
 
@@ -1110,9 +1255,10 @@
   /* --------------------------------------------------------------------------
    * 10. ACCOUNT DECK (3D STACKED SLIDING CARDS) & ACCOUNT CRUD
    * -------------------------------------------------------------------------- */
-  function getRegularAccounts() {
+  function getRegularAccounts(onlyOwn = false) {
     const accounts = appData.M_Akun || [];
     return accounts
+      .filter(acc => (!onlyOwn || isOwnRecord(acc)) && matchesFamilyFilter(acc, familyMemberFilter))
       .map(acc => {
         const idAkun = getProp(acc, 'ID_Akun', 'ID Akun', 'ID') || '';
         const namaAkun = getProp(acc, 'Nama_Akun', 'Nama Akun') || 'Akun';
@@ -1122,7 +1268,9 @@
         const nominal = extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
         const atasNama = getProp(acc, 'Atas_Nama', 'Atas Nama') || '';
         const noRek = getProp(acc, 'Nomor_Rekening', 'Nomor Rekening', 'No_Rekening', 'Rekening') || '';
-        return { acc, idAkun, namaAkun, tipeAkun, nominal, atasNama, noRek };
+        const isOwn = isOwnRecord(acc);
+        const ownerName = acc._ownerName || '';
+        return { acc, idAkun, namaAkun, tipeAkun, nominal, atasNama, noRek, isOwn, ownerName };
       })
       .filter(item => !(item.tipeAkun === 'Wallet Investasi' || item.namaAkun.toUpperCase().includes('RDN')))
       .sort((a, b) => b.nominal - a.nominal);
@@ -1155,14 +1303,16 @@
     const selExport = document.getElementById('export-pdf-account');
     const selDiv = document.getElementById('form-dividend-account');
 
-    const allAccounts = (appData.M_Akun || []).map(acc => {
-      const namaAkun = getProp(acc, 'Nama_Akun', 'Nama Akun') || 'Akun';
-      const tipeAkun = getProp(acc, 'Tipe_Akun', 'Tipe Akun') || '';
-      const valReal = getProp(acc, 'Saldo_Realtime', 'Saldo Realtime');
-      const valAwal = getProp(acc, 'Saldo_Awal', 'Saldo Awal');
-      const nominal = extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
-      return { namaAkun, tipeAkun, nominal };
-    }).sort((a, b) => b.nominal - a.nominal);
+    const allAccounts = (appData.M_Akun || [])
+      .filter(acc => isOwnRecord(acc))
+      .map(acc => {
+        const namaAkun = getProp(acc, 'Nama_Akun', 'Nama Akun') || 'Akun';
+        const tipeAkun = getProp(acc, 'Tipe_Akun', 'Tipe Akun') || '';
+        const valReal = getProp(acc, 'Saldo_Realtime', 'Saldo Realtime');
+        const valAwal = getProp(acc, 'Saldo_Awal', 'Saldo Awal');
+        const nominal = extractNumber((valReal !== undefined && valReal !== null && valReal !== '') ? valReal : valAwal);
+        return { namaAkun, tipeAkun, nominal };
+      }).sort((a, b) => b.nominal - a.nominal);
 
     let optsAll = '';
     let optsRegular = '';
@@ -1181,7 +1331,7 @@
     const porto = appData.M_Portofolio || [];
     let valasAgg = {};
     porto.forEach(a => {
-      if (getProp(a, 'Jenis_Aset', 'Jenis Aset', 'Jenis') === 'Valuta Asing') {
+      if (isOwnRecord(a) && getProp(a, 'Jenis_Aset', 'Jenis Aset', 'Jenis') === 'Valuta Asing') {
         const sim = getProp(a, 'Simbol', 'Nama Aset');
         const qty = parseFloat((getProp(a, 'Jumlah', 'Unit') || '0').toString().replace(',', '.')) || 0;
         valasAgg[sim] = (valasAgg[sim] || 0) + qty;
@@ -1293,15 +1443,16 @@
             <div>
               <div class="flex items-center gap-2">
                 <span class="text-[9px] font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-full bg-white/12 text-white/90 border border-white/10">${escapeHtml(acc.tipeAkun || theme.badge)}</span>
+                ${!acc.isOwn && acc.ownerName ? `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/25">${escapeHtml(acc.ownerName)}</span>` : ''}
                 <span class="text-[11px] font-mono text-white/65 tracking-wider">${escapeHtml(acc.noRek || '•••• ••••')}</span>
               </div>
               <h4 class="text-base font-extrabold tracking-tight text-white mt-1.5">${escapeHtml(acc.namaAkun)}</h4>
             </div>
 
             <div class="flex items-center gap-1.5">
-              <button type="button" data-acc-action="edit" data-deck-index="${idx}" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition" title="Edit Akun">
+              ${acc.isOwn ? `<button type="button" data-acc-action="edit" data-deck-index="${idx}" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition" title="Edit Akun">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
-              </button>
+              </button>` : `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/70">Read-Only</span>`}
             </div>
           </div>
 
@@ -1466,7 +1617,7 @@
   };
 
   window.openAccountModal = function (idAkun, namaAkun) {
-    const existing = getRegularAccounts().find(a => (idAkun && a.idAkun === idAkun) || (namaAkun && a.namaAkun === namaAkun));
+    const existing = getRegularAccounts(true).find(a => (idAkun && a.idAkun === idAkun) || (namaAkun && a.namaAkun === namaAkun));
     const titleEl = document.getElementById('mod-manage-acc-title');
     const modeEl = document.getElementById('form-acc-mode');
     const idEl = document.getElementById('form-acc-id');
@@ -2728,9 +2879,38 @@
     el.classList.add('stagger-cascade');
   }
 
+  window.setFamilyViewFilter = function (email) {
+    familyMemberFilter = email || 'ALL';
+    activeDeckIndex = 0;
+    renderDashboard();
+    renderAccounts();
+    renderRecurring();
+    renderGoals();
+    applyPrivacyMasks();
+  };
+
+  function renderAdminMemberFilterBar() {
+    const bar = document.getElementById('admin-member-filter-bar');
+    const sel = document.getElementById('dash-member-filter');
+    if (!bar || !sel) return;
+    const members = (familyInfo && Array.isArray(familyInfo.members)) ? familyInfo.members : [];
+    if (!isAdminUser() || members.length <= 1) {
+      bar.classList.add('hidden');
+      familyMemberFilter = 'ALL';
+      return;
+    }
+    bar.classList.remove('hidden');
+    const allLabel = currentLang === 'id' ? 'Semua Keluarga' : 'All Family';
+    sel.innerHTML = `<option value="ALL">${allLabel}</option>` +
+      members.map(m => `<option value="${escapeHtml(m.email)}">${escapeHtml(m.name)}${m.role === 'ADMIN' ? ' (Admin)' : ''}</option>`).join('');
+    sel.value = members.some(m => m.email === familyMemberFilter) ? familyMemberFilter : 'ALL';
+    familyMemberFilter = sel.value;
+  }
+
   function renderDashboard() {
     const balEl = document.getElementById('main-balance');
     if (!balEl) return;
+    renderAdminMemberFilterBar();
 
     const sumIncEl = document.getElementById('summary-income');
     const sumExpEl = document.getElementById('summary-expense');
@@ -2757,7 +2937,7 @@
     }
 
     let totalBalance = 0;
-    (appData.M_Akun || []).forEach(acc => {
+    (appData.M_Akun || []).filter(acc => matchesFamilyFilter(acc, familyMemberFilter)).forEach(acc => {
       let tipeAkun = getProp(acc, 'Tipe_Akun', 'Tipe Akun');
       let namaAkun = getProp(acc, 'Nama_Akun', 'Nama Akun');
       if (tipeAkun === 'Wallet Investasi' || (namaAkun && namaAkun.toUpperCase().includes('RDN'))) return;
@@ -2772,7 +2952,7 @@
     let inc = 0, exp = 0;
     const currentMonth = new Date().getMonth();
     const currentYear = new Date().getFullYear();
-    (appData.T_Transaksi || []).forEach(tx => {
+    (appData.T_Transaksi || []).filter(tx => matchesFamilyFilter(tx, familyMemberFilter)).forEach(tx => {
       const tglRaw = getProp(tx, 'Tanggal');
       if (!tglRaw) return;
       const tgl = parseSafeDate(tglRaw);
@@ -2780,8 +2960,8 @@
         const val = extractNumber(getProp(tx, 'Jumlah'));
         const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
         const kategori = (getProp(tx, 'Kategori') || '').toString().trim();
-        if (tipe === 'INFLOW' && kategori !== 'Transfer Masuk') inc += val;
-        if (tipe === 'OUTFLOW' && kategori !== 'Transfer Keluar' && tipe !== 'NEUTRAL') exp += val;
+        if (tipe === 'INFLOW' && kategori !== 'Transfer Masuk' && kategori !== 'Transfer Keluarga') inc += val;
+        if (tipe === 'OUTFLOW' && kategori !== 'Transfer Keluar' && kategori !== 'Transfer Keluarga' && tipe !== 'NEUTRAL') exp += val;
       }
     });
 
@@ -2810,7 +2990,7 @@
     let dIn = 0, dOut = 0;
     let debtHtml = '';
     const debtItems = [];
-    (appData.M_Debt || []).forEach(d => {
+    (appData.M_Debt || []).filter(d => matchesFamilyFilter(d, familyMemberFilter)).forEach(d => {
       const idDebt = getProp(d, 'ID_Debt', 'ID Debt', 'ID') || '';
       const sisa = extractNumber(getProp(d, 'Sisa', 'Sisa Saldo', 'Jumlah'));
       const tipe = (getProp(d, 'Tipe') || '').toString().trim().toUpperCase();
@@ -2822,6 +3002,8 @@
         const isUtang = tipe === 'UTANG';
         const typeLabel = isUtang ? t('txt-mydebt') : t('txt-receivable');
         const colorClass = isUtang ? 'text-red-400' : 'text-emerald-400';
+        const isOwn = isOwnRecord(d);
+        const ownerTag = !isOwn && d._ownerName ? `<span class="text-[9px] text-amber-300 font-bold">• ${escapeHtml(d._ownerName)}</span>` : '';
         const idx = debtItems.length;
         debtItems.push({ nama, tipe, sisa, idDebt });
 
@@ -2831,11 +3013,12 @@
               <div class="flex items-center gap-2">
                 <span class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full ${isUtang ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/20 text-emerald-300'}">${typeLabel}</span>
                 <p class="text-xs font-extrabold text-white truncate">${escapeHtml(nama)}</p>
+                ${ownerTag}
               </div>
             </div>
             <div class="flex items-center gap-2.5 shrink-0">
               <p class="text-xs font-extrabold ${colorClass} privacy-mask" data-value="${sisa}">${isPrivate ? '••••••••' : toRp(sisa)}</p>
-              <button type="button" data-debt-idx="${idx}" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10 hover:bg-emerald-500 hover:text-[#070908] text-white transition">${t('btn-pay-now')}</button>
+              ${isOwn ? `<button type="button" data-debt-idx="${idx}" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10 hover:bg-emerald-500 hover:text-[#070908] text-white transition">${t('btn-pay-now')}</button>` : ''}
             </div>
           </div>`;
       }
@@ -2876,7 +3059,7 @@
       return;
     }
 
-    const goals = (appData.M_Goals || []).filter(g => (getProp(g, 'Status') || 'ACTIVE').toString().toUpperCase() !== 'COMPLETED');
+    const goals = (appData.M_Goals || []).filter(g => (getProp(g, 'Status') || 'ACTIVE').toString().toUpperCase() !== 'COMPLETED' && matchesFamilyFilter(g, familyMemberFilter));
     containers.forEach(container => {
       if (goals.length === 0) {
         container.innerHTML = `<div class="p-5 rounded-2xl bg-white/5 border border-white/10 text-center"><p class="text-xs text-stone-400 italic">${t('no-goal')}</p></div>`;
@@ -2893,11 +3076,14 @@
         const idx = goalItems.length;
         goalItems.push({ nama, idGoal });
 
+        const isOwn = isOwnRecord(g);
+        const ownerTag = !isOwn && g._ownerName ? `<span class="text-[9px] text-amber-300 font-bold ml-1">• ${escapeHtml(g._ownerName)}</span>` : '';
+
         html += `
           <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
             <div class="flex justify-between items-center gap-2">
               <div class="min-w-0">
-                <p class="text-xs font-extrabold text-white truncate">${escapeHtml(nama)}</p>
+                <p class="text-xs font-extrabold text-white truncate">${escapeHtml(nama)}${ownerTag}</p>
                 <p class="text-[10px] text-stone-400 mt-0.5">
                   <span class="privacy-mask" data-value="${terkumpul}">${isPrivate ? '••••••••' : toRp(terkumpul)}</span> /
                   <span class="privacy-mask" data-value="${target}">${isPrivate ? '••••••••' : toRp(target)}</span>
@@ -2905,8 +3091,8 @@
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 <span class="text-xs font-black text-emerald-400 mr-1">${percent}%</span>
-                <button type="button" data-goal-action="add" data-goal-idx="${idx}" class="w-7 h-7 flex items-center justify-center bg-emerald-500/20 text-emerald-300 rounded-lg font-bold text-sm hover:bg-emerald-500/35 transition">+</button>
-                <button type="button" data-goal-action="withdraw" data-goal-idx="${idx}" class="w-7 h-7 flex items-center justify-center bg-red-500/20 text-red-300 rounded-lg font-bold text-sm hover:bg-red-500/35 transition">-</button>
+                ${isOwn ? `<button type="button" data-goal-action="add" data-goal-idx="${idx}" class="w-7 h-7 flex items-center justify-center bg-emerald-500/20 text-emerald-300 rounded-lg font-bold text-sm hover:bg-emerald-500/35 transition">+</button>
+                <button type="button" data-goal-action="withdraw" data-goal-idx="${idx}" class="w-7 h-7 flex items-center justify-center bg-red-500/20 text-red-300 rounded-lg font-bold text-sm hover:bg-red-500/35 transition">-</button>` : ''}
               </div>
             </div>
             <div class="w-full bg-white/10 rounded-full h-2 overflow-hidden">
@@ -2940,7 +3126,7 @@
         </div>`;
       return;
     }
-    const recs = appData.M_Recurring || [];
+    const recs = (appData.M_Recurring || []).filter(r => matchesFamilyFilter(r, familyMemberFilter));
     if (recs.length === 0) {
       container.innerHTML = `<div class="p-5 rounded-2xl bg-white/5 border border-white/10 text-center"><p class="text-xs text-stone-400 italic">${t('no-rec')}</p></div>`;
       return;
@@ -2958,10 +3144,14 @@
       const idx = recItems.length;
       recItems.push({ idRec, nama, nominal, frekuensi, tglTagihan, akun });
 
+      const isOwn = isOwnRecord(r);
+      const ownerTag = !isOwn && r._ownerName ? ` • ${escapeHtml(r._ownerName)}` : '';
       const isPaid = isRecurringPaidThisCycle(r);
-      const btnHtml = isPaid
-        ? `<button type="button" disabled class="px-2.5 py-1 bg-white/10 text-stone-400 rounded-full text-[10px] font-bold cursor-not-allowed flex items-center gap-1">${t('txt-paid')}</button>`
-        : `<button type="button" data-rec-action="pay" data-rec-idx="${idx}" class="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/25 rounded-full text-[10px] font-bold transition">${t('btn-pay-now')}</button>`;
+      const btnHtml = !isOwn
+        ? `<span class="px-2 py-0.5 bg-white/10 text-stone-300 rounded-full text-[9px] font-bold">Read-Only</span>`
+        : isPaid
+          ? `<button type="button" disabled class="px-2.5 py-1 bg-white/10 text-stone-400 rounded-full text-[10px] font-bold cursor-not-allowed flex items-center gap-1">${t('txt-paid')}</button>`
+          : `<button type="button" data-rec-action="pay" data-rec-idx="${idx}" class="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/25 rounded-full text-[10px] font-bold transition">${t('btn-pay-now')}</button>`;
 
       html += `
         <div data-rec-action="detail" data-rec-idx="${idx}" class="cursor-pointer p-3.5 rounded-2xl bg-white/5 hover:bg-white/8 border border-white/10 flex items-center justify-between gap-3 transition">
@@ -2970,7 +3160,7 @@
               <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
               <p class="text-xs font-extrabold text-white truncate">${escapeHtml(nama)}</p>
             </div>
-            <p class="text-[10px] text-stone-400 mt-1">Tgl ${escapeHtml(tglTagihan)} • ${escapeHtml(akun)}</p>
+            <p class="text-[10px] text-stone-400 mt-1">Tgl ${escapeHtml(tglTagihan)} • ${escapeHtml(akun)}${ownerTag}</p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <span class="text-xs font-extrabold text-emerald-300 privacy-mask" data-value="${nominal}">${isPrivate ? '••••••••' : toRp(nominal)}</span>
@@ -3528,8 +3718,23 @@
       activeDetailTrxObj = tobj;
 
       const editBtn = document.getElementById('btn-dtl-edit');
+      const actionBtnsWrap = document.getElementById('dtl-action-buttons');
+      const roBadge = document.getElementById('dtl-readonly-badge');
+      const isOwn = isOwnRecord(tobj);
+      if (actionBtnsWrap) actionBtnsWrap.classList.toggle('hidden', !isOwn);
+      if (roBadge) {
+        if (!isOwn) {
+          const ownerLabel = tobj._ownerName || tobj._ownerEmail || 'Member';
+          roBadge.innerText = currentLang === 'id'
+            ? `Dicatat oleh ${ownerLabel} • Mode Lihat Saja (Read-Only)`
+            : `Recorded by ${ownerLabel} • Read-Only`;
+          roBadge.classList.remove('hidden');
+        } else {
+          roBadge.classList.add('hidden');
+        }
+      }
       if (editBtn) {
-        const canEdit = Boolean(trxId) && tipeUpper !== 'NEUTRAL' && !refId.startsWith('TF-');
+        const canEdit = isOwn && Boolean(trxId) && tipeUpper !== 'NEUTRAL' && !refId.startsWith('TF-');
         editBtn.classList.toggle('hidden', !canEdit);
       }
 
@@ -3667,18 +3872,20 @@
     const searchEl = document.getElementById('hist-search-input');
     const accEl = document.getElementById('hist-filter-account');
     const catEl = document.getElementById('hist-filter-category');
+    const memEl = document.getElementById('hist-filter-member');
     const clearBtn = document.getElementById('btn-clear-hist-search');
     const resetBtn = document.getElementById('btn-reset-hist-filter');
 
     historySearchQuery = searchEl ? searchEl.value.trim().toLowerCase() : '';
     historyAccountFilter = accEl ? accEl.value : 'ALL';
     historyCategoryFilter = catEl ? catEl.value : 'ALL';
+    historyMemberFilter = memEl ? memEl.value : 'ALL';
 
     if (clearBtn) clearBtn.classList.toggle('hidden', !historySearchQuery);
-    const hasFilter = Boolean(historySearchQuery) || historyAccountFilter !== 'ALL' || historyCategoryFilter !== 'ALL';
+    const hasFilter = Boolean(historySearchQuery) || historyAccountFilter !== 'ALL' || historyCategoryFilter !== 'ALL' || historyMemberFilter !== 'ALL';
     if (resetBtn) resetBtn.classList.toggle('hidden', !hasFilter);
 
-    renderHistoryScreen(false);
+    renderHistoryScreen(true);
   };
 
   window.clearHistorySearch = function () {
@@ -3691,15 +3898,33 @@
     const searchEl = document.getElementById('hist-search-input');
     const accEl = document.getElementById('hist-filter-account');
     const catEl = document.getElementById('hist-filter-category');
+    const memEl = document.getElementById('hist-filter-member');
     if (searchEl) searchEl.value = '';
     if (accEl) accEl.value = 'ALL';
     if (catEl) catEl.value = 'ALL';
+    if (memEl) memEl.value = 'ALL';
     triggerHistoryFilterUpdate();
   };
 
   function populateHistoryFilterDropdowns() {
     const accEl = document.getElementById('hist-filter-account');
     const catEl = document.getElementById('hist-filter-category');
+    const memEl = document.getElementById('hist-filter-member');
+    if (memEl) {
+      const members = (familyInfo && Array.isArray(familyInfo.members)) ? familyInfo.members : [];
+      if (isAdminUser() && members.length > 1) {
+        memEl.classList.remove('hidden');
+        const curMem = memEl.value || 'ALL';
+        const allMemLabel = currentLang === 'id' ? 'Semua Anggota Keluarga' : 'All Family Members';
+        memEl.innerHTML = `<option value="ALL">${allMemLabel}</option>` +
+          members.map(m => `<option value="${escapeHtml(m.email)}">${escapeHtml(m.name)}${m.role === 'ADMIN' ? ' (Admin)' : ''}</option>`).join('');
+        memEl.value = members.some(m => m.email === curMem) ? curMem : 'ALL';
+        historyMemberFilter = memEl.value;
+      } else {
+        memEl.classList.add('hidden');
+        historyMemberFilter = 'ALL';
+      }
+    }
     if (accEl) {
       const cur = accEl.value || 'ALL';
       const accNames = new Set();
@@ -3765,15 +3990,16 @@
     if (!historyListContainer) return;
 
     populateHistoryFilterDropdowns();
-    const filteredData = getFilteredTransactions().filter(tx => getProp(tx, 'Tipe') !== 'NEUTRAL');
+    const periodData = getFilteredTransactions().filter(tx => getProp(tx, 'Tipe') !== 'NEUTRAL');
+    const filteredData = periodData.filter(tx => matchesFamilyFilter(tx, historyMemberFilter));
 
     let sumIn = 0, sumOut = 0;
     filteredData.forEach(tx => {
       const val = extractNumber(getProp(tx, 'Jumlah'));
       const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
       const kategori = (getProp(tx, 'Kategori') || '').toString().trim();
-      if (tipe === 'INFLOW' && kategori !== 'Transfer Masuk') sumIn += val;
-      if (tipe === 'OUTFLOW' && kategori !== 'Transfer Keluar') sumOut += val;
+      if (tipe === 'INFLOW' && kategori !== 'Transfer Masuk' && kategori !== 'Transfer Keluarga') sumIn += val;
+      if (tipe === 'OUTFLOW' && kategori !== 'Transfer Keluar' && kategori !== 'Transfer Keluarga') sumOut += val;
     });
 
     const diff = sumIn - sumOut;
@@ -3788,16 +4014,16 @@
 
     let chartDataRaw = [], listDataRaw = [], centerLabel = '';
     if (histToggleType === 'INFLOW') {
-      chartDataRaw = filteredData.filter(tx => (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase() === 'INFLOW' && getProp(tx, 'Kategori') !== 'Transfer Masuk');
+      chartDataRaw = filteredData.filter(tx => (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase() === 'INFLOW' && getProp(tx, 'Kategori') !== 'Transfer Masuk' && getProp(tx, 'Kategori') !== 'Transfer Keluarga');
       listDataRaw = chartDataRaw;
       centerLabel = t('tot-inc');
     } else if (histToggleType === 'OUTFLOW') {
-      chartDataRaw = filteredData.filter(tx => (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase() === 'OUTFLOW' && getProp(tx, 'Kategori') !== 'Transfer Keluar');
+      chartDataRaw = filteredData.filter(tx => (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase() === 'OUTFLOW' && getProp(tx, 'Kategori') !== 'Transfer Keluar' && getProp(tx, 'Kategori') !== 'Transfer Keluarga');
       listDataRaw = chartDataRaw;
       centerLabel = t('tot-exp');
     } else {
       chartDataRaw = filteredData.filter(tx => getProp(tx, 'Kategori') === 'Transfer Masuk');
-      listDataRaw = filteredData.filter(tx => ['Transfer Keluar', 'Transfer Masuk', 'Biaya Admin'].includes(getProp(tx, 'Kategori')));
+      listDataRaw = filteredData.filter(tx => ['Transfer Keluar', 'Transfer Masuk', 'Transfer Keluarga', 'Biaya Admin'].includes(getProp(tx, 'Kategori')));
       centerLabel = t('tot-tf');
     }
 
@@ -3916,13 +4142,15 @@
       const val = extractNumber(getProp(tobj, 'Jumlah'));
       const tobjJSON = encodeURIComponent(JSON.stringify(tobj)).replace(/'/g, '%27');
 
+      const ownerTag = !isOwnRecord(tobj) && tobj._ownerName ? ` • ${escapeHtml(tobj._ownerName)}` : '';
+
       html += `
         <div onclick="openTransactionDetail('${tobjJSON}')" class="cursor-pointer flex items-center justify-between p-4 border-b border-stone-100 dark:border-stone-800/70 last:border-0 hover:bg-[#FAF8F5] dark:hover:bg-[#161D19] transition">
           <div class="flex items-center gap-3 min-w-0">
             ${renderAccountBadgeHtml(akun, 'w-10 h-10')}
             <div class="min-w-0">
               <p class="text-xs font-extrabold truncate text-stone-900 dark:text-white">${escapeHtml(getProp(tobj, 'Keterangan') || kategori)}</p>
-              <p class="text-[10px] text-stone-400 truncate uppercase tracking-wide mt-0.5">${escapeHtml(kategori)} • ${escapeHtml(akun)}</p>
+              <p class="text-[10px] text-stone-400 truncate uppercase tracking-wide mt-0.5">${escapeHtml(kategori)} • ${escapeHtml(akun)}${ownerTag}</p>
             </div>
           </div>
           <p class="text-xs font-extrabold ${color} whitespace-nowrap shrink-0">${sign}<span class="privacy-mask" data-value="${val}">${isPrivate ? '••••••••' : toRp(val)}</span></p>
@@ -3930,6 +4158,62 @@
     });
     historyListContainer.innerHTML = html;
     renderBudgets();
+    renderFamilyEvaluation(periodData);
+  }
+
+  function renderFamilyEvaluation(periodData) {
+    const card = document.getElementById('family-eval-card');
+    const listEl = document.getElementById('family-eval-list');
+    if (!card || !listEl) return;
+    const members = (familyInfo && Array.isArray(familyInfo.members)) ? familyInfo.members : [];
+    if (!isAdminUser() || members.length <= 1) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+
+    const spendByMember = {};
+    members.forEach(m => {
+      spendByMember[m.email] = { name: m.name, role: m.role, total: 0, count: 0 };
+    });
+
+    let grandOut = 0;
+    periodData.forEach(tx => {
+      const tipe = (getProp(tx, 'Tipe') || '').toString().trim().toUpperCase();
+      const kat = (getProp(tx, 'Kategori') || '').toString().trim();
+      if (tipe === 'OUTFLOW' && kat !== 'Transfer Keluar' && kat !== 'Transfer Keluarga') {
+        const val = extractNumber(getProp(tx, 'Jumlah'));
+        const owner = (tx._ownerEmail || '').toLowerCase();
+        if (!spendByMember[owner]) {
+          spendByMember[owner] = { name: tx._ownerName || owner || 'Member', role: 'MEMBER', total: 0, count: 0 };
+        }
+        spendByMember[owner].total += val;
+        spendByMember[owner].count += 1;
+        grandOut += val;
+      }
+    });
+
+    const sorted = Object.values(spendByMember).sort((a, b) => b.total - a.total);
+    listEl.innerHTML = sorted.map((m, idx) => {
+      const pct = grandOut > 0 ? Math.round((m.total / grandOut) * 100) : 0;
+      const color = CHART_PALETTE[idx % CHART_PALETTE.length];
+      return `
+        <div class="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 space-y-2">
+          <div class="flex justify-between items-center gap-2">
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-stone-800 dark:text-stone-200 truncate">${escapeHtml(m.name)}${m.role === 'ADMIN' ? ' (Admin)' : ''}</p>
+              <p class="text-[10px] text-stone-400">${m.count} ${t('transactions')}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-xs font-black text-stone-900 dark:text-white privacy-mask" data-value="${m.total}">${isPrivate ? '••••••••' : toRp(m.total)}</p>
+              <p class="text-[10px] font-bold text-stone-400">${pct}%</p>
+            </div>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
+            <div class="h-1.5 rounded-full transition-all duration-500" style="width: ${pct}%; background-color: ${color};"></div>
+          </div>
+        </div>`;
+    }).join('');
   }
 
   function renderBudgets() {
@@ -4509,6 +4793,67 @@
     showToast(currentLang === 'id' ? 'CSV transaksi diunduh' : 'Transactions CSV downloaded', 'success');
   };
 
+  function renderFamilySettings() {
+    const sec = document.getElementById('family-settings-section');
+    const codeEl = document.getElementById('settings-invite-code');
+    const listEl = document.getElementById('settings-family-members-list');
+    if (!sec) return;
+    if (!isAdminUser()) {
+      sec.classList.add('hidden');
+      return;
+    }
+    sec.classList.remove('hidden');
+    if (codeEl) codeEl.innerText = familyInfo.inviteCode || '-';
+    if (listEl) {
+      const members = Array.isArray(familyInfo.members) ? familyInfo.members : [];
+      listEl.innerHTML = members.map((m, idx) => {
+        const isSelf = m.email && sessionEmail && m.email.toLowerCase() === sessionEmail.toLowerCase();
+        const isDis = m.status === 'DISABLED';
+        return `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800">
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-stone-800 dark:text-stone-200 truncate">${escapeHtml(m.name)} ${m.role === 'ADMIN' ? '<span class="text-[9px] text-emerald-600 dark:text-emerald-400">(Admin)</span>' : ''}</p>
+              <p class="text-[10px] text-stone-400 truncate">${escapeHtml(m.email)}</p>
+            </div>
+            ${isSelf ? `<span class="text-[9px] font-bold text-stone-400">Anda</span>` : `
+              <button type="button" onclick="toggleMemberStatusAction('${escapeHtml(m.email)}')" class="px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${isDis ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400'}">
+                ${isDis ? 'Aktifkan' : 'Nonaktifkan'}
+              </button>`}
+          </div>`;
+      }).join('');
+    }
+  }
+
+  window.copyInviteCode = function (asLink) {
+    const code = familyInfo && familyInfo.inviteCode;
+    if (!code) return;
+    const text = asLink ? `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(code)}` : code;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => {
+        showToast(asLink ? (currentLang === 'id' ? 'Link undangan disalin!' : 'Invite link copied!') : (currentLang === 'id' ? 'Kode undangan disalin!' : 'Invite code copied!'), 'success');
+      });
+    }
+  };
+
+  window.regenerateInviteCodeAction = async function () {
+    if (!confirm(currentLang === 'id' ? 'Buat kode undangan baru? Kode lama tidak akan berlaku lagi.' : 'Generate a new invite code? The old code will stop working.')) return;
+    if (await apiPost({ action: 'regenerateInviteCode' })) {
+      if (window._lastApiResult && window._lastApiResult.inviteCode) {
+        familyInfo.inviteCode = window._lastApiResult.inviteCode;
+      }
+      renderFamilySettings();
+      showToast(currentLang === 'id' ? 'Kode undangan diperbarui' : 'Invite code updated', 'success');
+    }
+  };
+
+  window.toggleMemberStatusAction = async function (memberEmail) {
+    if (await apiPost({ action: 'toggleMemberStatus', memberEmail: memberEmail })) {
+      await fetchAllData();
+      renderFamilySettings();
+      showToast(currentLang === 'id' ? 'Status anggota diperbarui' : 'Member status updated', 'info');
+    }
+  };
+
   window.changePasswordAction = async function () {
     const oldPassword = (document.getElementById('form-old-pass')?.value || '').trim();
     const newPassword = (document.getElementById('form-new-pass')?.value || '').trim();
@@ -4622,7 +4967,9 @@
       const cached = sessionStorage.getItem(CACHE_KEY);
       if (cached) {
         try {
-          appData = JSON.parse(cached);
+          const parsedCache = JSON.parse(cached);
+          appData = parsedCache.data || parsedCache;
+          if (parsedCache.family) familyInfo = parsedCache.family;
           hasLoadedOnce = true;
         } catch (e) {}
       }
@@ -4635,12 +4982,23 @@
     } else {
       clearSessionAndRedirect();
       showLoading(false);
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const inviteParam = (params.get('invite') || '').trim().toUpperCase();
+        if (inviteParam) {
+          switchAuthTab('register');
+          setRegisterRole('MEMBER');
+          const invInput = document.getElementById('reg-invite-code');
+          if (invInput) invInput.value = inviteParam;
+        }
+      } catch (e) {}
     }
   }
 
   // Expose all global handlers for inline HTML attributes
   window.initApp = initApp;
   window.handleLogin = handleLogin;
+  window.handleRegister = handleRegister;
   window.handleLogout = handleLogout;
   window.toggleTheme = toggleTheme;
   window.setCurrency = setCurrency;

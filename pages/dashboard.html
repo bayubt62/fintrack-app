@@ -1,4 +1,12 @@
 <div class="space-y-6 pb-0 lg:pb-8" id="dashboard-container">
+  <!-- Admin Family Member Filter Bar -->
+  <div id="admin-member-filter-bar" class="hidden flex items-center justify-between gap-3 bg-white dark:bg-[#111613] px-4 py-2.5 rounded-2xl border border-stone-200/70 dark:border-stone-800 shadow-sm">
+    <div class="flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+      <span class="text-[11px] font-extrabold text-stone-700 dark:text-stone-200 lang-custom" data-id="Tampilan Keluarga:" data-en="Family View:">Tampilan Keluarga:</span>
+    </div>
+    <select id="dash-member-filter" onchange="setFamilyViewFilter(this.value)" class="bg-[#FAF8F5] dark:bg-[#161D19] border border-stone-200/70 dark:border-stone-800 rounded-xl px-3 py-1.5 text-xs font-bold text-[#0F5132] dark:text-emerald-300 outline-none cursor-pointer"></select>
+  </div>
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
   <!-- Main Balance Hero Card (Deep Forest Emerald & Integrated Cashflow Pills) -->
   <div class="lg:col-span-7 bg-gradient-to-br from-[#0F5132] via-[#0C4329] to-[#082E1C] dark:from-[#12261D] dark:via-[#0E1E17] dark:to-[#0A1410] p-6 rounded-[28px] text-white shadow-[0_18px_40px_-12px_rgba(15,81,50,0.45)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.75)] border border-emerald-400/15 relative overflow-hidden flex flex-col justify-between">
